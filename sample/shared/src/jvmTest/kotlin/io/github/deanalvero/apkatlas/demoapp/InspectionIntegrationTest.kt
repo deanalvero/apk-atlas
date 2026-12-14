@@ -43,7 +43,7 @@ class InspectionIntegrationTest {
         assertEquals("virtual", create.dispatch)
         assertTrue(create.instructionBytes > 0)
         assertEquals(2, report.dexPackages.sumOf { it.classes })
-        assertEquals(9, report.dexPackages.sumOf { it.referencedMethods })
+        assertEquals(10, report.dexPackages.sumOf { it.referencedMethods })
         assertEquals(4, report.dexPackages.sumOf { it.definedMethods })
         val filter = DexFilter("ASCENT", "classes2.dex", false, null)
         assertTrue(classes[filter.apply(classes).classes.single()].name.endsWith(".Trail"))

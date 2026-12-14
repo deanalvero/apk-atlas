@@ -85,11 +85,15 @@ fun App() {
                     )
                 } else {
                     key(archive) {
-                        Analyzer(archive, state.comparison, model::compare, model::clearComparison)
+                        Analyzer(
+                            archive, state.comparison, model::compare, model::clearComparison,
+                            state.inspection, model::inspect,
+                        )
                     }
                 }
-                if (state.operation == Operation.Reading || state.operation == Operation.Exporting) {
-                    ProgressDialog(state.operation == Operation.Reading, state.progress, onCancel = { model.cancel() })
+                val operation = state.operation
+                if (operation != null && operation != Operation.Picking) {
+                    ProgressDialog(operation, state.progress, onCancel = model::cancel)
                 }
             }
         }
@@ -236,14 +240,19 @@ private fun ExportButton(compact: Boolean, enabled: Boolean, onExport: (ReportFo
 }
 
 @Composable
-private fun ProgressDialog(reading: Boolean, progress: AnalysisProgress?, onCancel: () -> Unit) {
-    val label = if (!reading) "Preparing report…" else when (progress?.stage) {
-        null, AnalysisStage.DIRECTORY -> "Reading archive…"
-        AnalysisStage.RESOURCES -> "Decoding resources…"
-        AnalysisStage.MANIFEST -> "Decoding manifest…"
-        AnalysisStage.DEX -> "Analyzing DEX ${progress.completed + 1} of ${progress.total}…"
-        AnalysisStage.ENTRIES -> "Recompressing file ${progress.completed + 1} of ${progress.total}…"
-        AnalysisStage.DOWNLOAD -> "Estimating download size…"
+private fun ProgressDialog(operation: Operation, progress: AnalysisProgress?, onCancel: () -> Unit) {
+    val reading = operation != Operation.Exporting
+    val label = when {
+        !reading -> "Preparing report…"
+        operation == Operation.Inspecting -> "Inspecting bytecode…"
+        else -> when (progress?.stage) {
+            null, AnalysisStage.DIRECTORY -> "Reading archive…"
+            AnalysisStage.RESOURCES -> "Decoding resources…"
+            AnalysisStage.MANIFEST -> "Decoding manifest…"
+            AnalysisStage.DEX -> "Analyzing DEX ${progress.completed + 1} of ${progress.total}…"
+            AnalysisStage.ENTRIES -> "Recompressing file ${progress.completed + 1} of ${progress.total}…"
+            AnalysisStage.DOWNLOAD -> "Estimating download size…"
+        }
     }
     Dialog(onDismissRequest = { if (reading) onCancel() }) {
         Surface(shape = RoundedCornerShape(24.dp)) {

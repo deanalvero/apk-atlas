@@ -28,6 +28,12 @@ internal class DexReader(private val bytes: ByteArray) {
     suspend fun symbols(summary: DexSummary, budget: SymbolBudget): List<DexClass> =
         DexSymbols(bytes, summary, budget).read(methods, fields)
 
+    fun body(id: Int): Dalvik {
+        val code = methods[id]?.code ?: 0
+        checkApk(code >= maxOf(112, number(108)) && code % 4 == 0, "No valid method body in this DEX.")
+        return Dalvik(bytes, code)
+    }
+
     private var cursor = 0
     private fun uleb(): Int {
         var result = 0

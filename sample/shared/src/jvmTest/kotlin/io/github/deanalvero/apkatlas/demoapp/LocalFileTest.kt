@@ -63,9 +63,9 @@ class LocalFileTest {
             .newDocumentBuilder().parse(info.xml.byteInputStream())
         assertEquals("manifest", document.documentElement.tagName)
         assertEquals(info.packageName, document.documentElement.getAttribute("package"))
-        assertEquals(DexTotals(2, 2, 2, 4, 9), report.dexTotals)
+        assertEquals(DexTotals(2, 2, 2, 4, 10), report.dexTotals)
         assertEquals(listOf("classes.dex", "classes2.dex"), report.dexFiles.map { it.name })
-        assertEquals(listOf(5, 4), report.dexFiles.map { it.referencedMethods })
+        assertEquals(listOf(6, 4), report.dexFiles.map { it.referencedMethods })
         assertEquals(listOf("x86", "x86_64"), report.nativeLibraries.map { it.abi })
         val html = report.toHtml()
         for (text in listOf("classes2.dex", "&lt;manifest", "libtrail.so", info.packageName)) {

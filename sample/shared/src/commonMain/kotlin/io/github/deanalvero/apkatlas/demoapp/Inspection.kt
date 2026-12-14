@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -64,7 +65,26 @@ internal fun InspectionRow(title: String, detail: String, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun DexPage(index: ArchiveIndex, padding: PaddingValues) {
+internal fun DexPage(
+    index: ArchiveIndex,
+    padding: PaddingValues,
+    inspection: InspectionState,
+    onInspect: (DexAction) -> Unit,
+) {
+    val holder = rememberSaveableStateHolder()
+    when {
+        inspection.code != null -> BytecodePage(inspection, padding, onInspect)
+        inspection.usages != null -> holder.SaveableStateProvider("usages") {
+            UsagesPage(inspection.usages, padding, onInspect)
+        }
+        else -> holder.SaveableStateProvider("browser") {
+            DexBrowser(index, padding, onInspect)
+        }
+    }
+}
+
+@Composable
+private fun DexBrowser(index: ArchiveIndex, padding: PaddingValues, onInspect: (DexAction) -> Unit) {
     val report = index.report
     var browse by rememberSaveable { mutableStateOf(false) }
     var dex by rememberSaveable { mutableStateOf<String?>(null) }
@@ -74,7 +94,7 @@ internal fun DexPage(index: ArchiveIndex, padding: PaddingValues) {
     var selected by rememberSaveable { mutableStateOf<Int?>(null) }
     val current = selected?.let { report.dexClasses.getOrNull(it) }
     if (current != null) {
-        ClassDetails(current, padding, query) { selected = null }
+        ClassDetails(current, padding, query, onInspect) { selected = null }
         return
     }
     Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
@@ -163,9 +183,21 @@ private fun modifiers(flags: Int?): String = if (flags == null) "Referenced only
 }.joinToString(" ").ifEmpty { "package-private" }
 
 @Composable
-private fun ClassDetails(cls: DexClass, padding: PaddingValues, initialQuery: String, back: () -> Unit) {
+private fun ClassDetails(
+    cls: DexClass,
+    padding: PaddingValues,
+    initialQuery: String,
+    onInspect: (DexAction) -> Unit,
+    back: () -> Unit,
+) {
     var query by rememberSaveable {
         mutableStateOf(if (cls.name.contains(initialQuery, true)) "" else initialQuery)
+    }
+    val groups = remember(cls.dex, cls.name, query) {
+        val text = query.trim()
+        listOf(true to cls.methods, false to cls.fields).map { (method, members) ->
+            method to members.filter { it.signature.contains(text, true) }
+        }
     }
     Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
         TextButton(onClick = back) { Mark(Glyph.Back, side = 16.dp); Text("  Classes") }
@@ -181,16 +213,27 @@ private fun ClassDetails(cls: DexClass, padding: PaddingValues, initialQuery: St
                 }
             }
             item { SearchField(query, "Filter members") { query = it } }
-            for ((kind, entries) in listOf("Methods" to cls.methods, "Fields" to cls.fields)) {
-                val matches = entries.filter { it.signature.contains(query.trim(), true) }
+            for ((method, matches) in groups) {
+                val kind = if (method) "Methods" else "Fields"
                 item { Text("$kind (${matches.size})", style = MaterialTheme.typography.titleMedium) }
-                items(matches) { member ->
+                items(matches, key = { "$kind/${it.index}" }) { member ->
                     Surface(shape = MaterialTheme.shapes.medium) {
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
                             SelectionContainer { Text(member.signature, style = MaterialTheme.typography.bodyMedium) }
                             Note(modifiers(member.accessFlags) + (member.dispatch?.let {
                                 "  ·  $it  ·  ${member.instructionBytes} instruction bytes"
                             } ?: ""))
+                            val target = DexTarget(cls.dex, cls.name, member.signature, method)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (member.instructionBytes > 0) {
+                                    FilledTonalButton(onClick = { onInspect(DexAction.Open(target)) }) {
+                                        Text("View bytecode")
+                                    }
+                                }
+                                TextButton(onClick = { onInspect(DexAction.Find(target)) }) {
+                                    Text("Find usages")
+                                }
+                            }
                         }
                     }
                 }

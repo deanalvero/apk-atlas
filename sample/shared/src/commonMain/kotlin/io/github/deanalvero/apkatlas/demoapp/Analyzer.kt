@@ -32,6 +32,8 @@ internal fun Analyzer(
     comparison: ApkComparison?,
     onCompare: (Boolean) -> Unit,
     clearComparison: () -> Unit,
+    inspection: InspectionState,
+    onInspect: (DexAction) -> Unit,
 ) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
     val tabs = rememberSaveableStateHolder()
@@ -65,7 +67,7 @@ internal fun Analyzer(
                     Page.Files -> Explorer(index)
                     Page.Manifest -> ManifestPage(index, padding)
                     Page.Permissions -> PermissionsPage(index.report, padding)
-                    Page.DEX -> DexPage(index, padding)
+                    Page.DEX -> DexPage(index, padding, inspection, onInspect)
                     Page.Resources -> ResourcesPage(index, padding)
                     Page.Compare -> ComparePage(comparison, padding, onCompare, clearComparison)
                     Page.Native -> NativePage(index, padding)
@@ -130,7 +132,7 @@ private fun Overview(report: ApkReport, padding: PaddingValues, compact: Boolean
             }
         }
         if (report.downloadSizeEstimateBytes != null) {
-            item { Note("Download size is estimated with gzip level 9 on the entire APK. Store delivery sizes may vary.") }
+            item { Note("The gzip estimate uses the browser default on web and level 9 elsewhere. Store delivery sizes may vary.") }
         }
     }
 }

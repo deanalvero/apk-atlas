@@ -47,6 +47,8 @@ data class ApkReport(
     val comparison: ApkComparison? = null,
     val dexClasses: List<DexClass> = emptyList(),
     val dexPackages: List<DexPackage> = emptyList(),
+    val bytecode: DexBytecode? = null,
+    val usages: DexUsages? = null,
 ) {
     fun toJson(): String = if (schemaVersion == 1) Json.encodeToString(this) else reportJson.encodeToString(this)
 }
@@ -133,7 +135,7 @@ object ApkAtlas {
             val estimates = EntryEstimates(zip, notify)
             estimates.calculate(payloads, tree::recordEstimate)?.let(warnings::add)
         }
-        val archive = tree.report(fileName, size, schemaVersion = 3)
+        val archive = tree.report(fileName, size, schemaVersion = 4)
         return archive.copy(
             resources = resources,
             manifest = manifest?.copy(

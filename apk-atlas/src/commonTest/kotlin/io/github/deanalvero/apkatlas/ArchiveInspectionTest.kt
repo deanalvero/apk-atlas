@@ -40,7 +40,7 @@ class ArchiveInspectionTest {
     @Test
     fun fullAnalysisIncludesTheCurrentSchema() = runTest {
         val report = ApkAtlas.analyze("full.apk", zip("AndroidManifest.xml"), AnalysisOptions(estimateDownloadSize = false))
-        assertEquals(3, report.schemaVersion)
+        assertEquals(4, report.schemaVersion)
         val json = Json.parseToJsonElement(report.toJson()).jsonObject
         assertTrue("dexTotals" in json)
         assertTrue("manifest" in json)

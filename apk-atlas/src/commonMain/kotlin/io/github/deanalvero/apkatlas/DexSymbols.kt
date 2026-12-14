@@ -9,6 +9,7 @@ data class DexMember(
     val accessFlags: Int?,
     val instructionBytes: Int = 0,
     val dispatch: String? = null,
+    val index: Int = -1,
 )
 
 @Serializable
@@ -73,7 +74,7 @@ internal class DexSymbols(
 
     private fun offset(at: Int) = bytes.u32(at).toInt()
 
-    private fun string(id: Int): String = strings.getOrPut(id) {
+    private fun string(id: Int, literal: Boolean = false): String = strings.getOrPut(id) {
         validSymbol(id in 0 until stats.strings)
         var pos = offset(offset(60) + id * 4)
         validSymbol(pos in maxOf(112, data) until bytes.size)
@@ -90,7 +91,7 @@ internal class DexSymbols(
             if (b < 128) break
             shift += 7
         }
-        validSymbol(count in 1..16384 && count < bytes.size - pos)
+        validSymbol(count in 0..16384 && (literal || count > 0) && count < bytes.size - pos)
         budget.spend(chars = count)
         fun tail(): Int {
             val b = next()
@@ -153,6 +154,34 @@ internal class DexSymbols(
         Owner(name)
     }
 
+    fun resolve(pool: Pool, id: Int): String = when (pool) {
+        Pool.TYPE -> type(id)
+        Pool.STRING -> {
+            val value = string(id, literal = true)
+            val preview = value.take(512).replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+            "\"$preview\"" + if (value.length > 512) " …" else ""
+        }
+        Pool.PROTOTYPE -> prototype(id)
+        Pool.FIELD, Pool.METHOD -> {
+            val method = pool == Pool.METHOD
+            validSymbol(id in 0 until (if (method) stats.referencedMethods else stats.fields))
+            val at = offset(if (method) 92 else 84) + id * 8
+            val owner = type(bytes.u16(at))
+            val name = string(offset(at + 4))
+            val descriptor = bytes.u16(at + 2)
+            val suffix = if (method) prototype(descriptor) else ": ${type(descriptor)}"
+            "$owner.$name$suffix"
+        }
+    }
+
+    private fun prototype(id: Int): String {
+        validSymbol(id in 0 until stats.prototypes)
+        val start = offset(76) + id * 12
+        val args = typeList(offset(start + 8)).joinToString()
+        return "($args): ${type(offset(start + 4))}"
+    }
+
     private fun codeBytes(code: Int): Int {
         if (code == 0) return 0
         validSymbol(code >= data && code % 4 == 0 && code <= bytes.size - 16)
@@ -184,7 +213,7 @@ internal class DexSymbols(
             validSymbol(field == null || field.owner == id)
             val signature = "${string(offset(at + 4))}: ${type(bytes.u16(at + 2))}"
             budget.spend(chars = signature.length)
-            owner(id).fields += DexMember(signature, field?.flags)
+            owner(id).fields += DexMember(signature, field?.flags, index = i)
         }
         repeat(stats.referencedMethods) { i ->
             if (i % 256 == 0) yield()
@@ -193,12 +222,10 @@ internal class DexSymbols(
             val method = methods[i]
             val proto = bytes.u16(at + 2)
             validSymbol(proto < stats.prototypes && (method == null || method.owner == id))
-            val start = offset(76) + proto * 12
-            val args = typeList(offset(start + 8)).joinToString()
-            val signature = "${string(offset(at + 4))}($args): ${type(offset(start + 4))}"
+            val signature = "${string(offset(at + 4))}${prototype(proto)}"
             budget.spend(chars = signature.length)
             owner(id).methods += DexMember(signature, method?.flags, codeBytes(method?.code ?: 0),
-                method?.let { if (it.direct) "direct" else "virtual" })
+                method?.let { if (it.direct) "direct" else "virtual" }, index = i)
         }
         return classes.values.map {
             DexClass(stats.name, it.name, it.flags, it.parent, it.interfaces, it.fields, it.methods)

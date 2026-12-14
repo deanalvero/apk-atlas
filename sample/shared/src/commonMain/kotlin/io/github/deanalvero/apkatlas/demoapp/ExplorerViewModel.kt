@@ -7,8 +7,14 @@ import io.github.deanalvero.apkatlas.AnalysisOptions
 import io.github.deanalvero.apkatlas.AnalysisProgress
 import io.github.deanalvero.apkatlas.ApkAtlas
 import io.github.deanalvero.apkatlas.ApkComparison
-import io.github.deanalvero.apkatlas.compare
+import io.github.deanalvero.apkatlas.ApkSource
+import io.github.deanalvero.apkatlas.DexBytecode
+import io.github.deanalvero.apkatlas.DexTarget
+import io.github.deanalvero.apkatlas.DexUsages
 import io.github.deanalvero.apkatlas.InvalidApkException
+import io.github.deanalvero.apkatlas.compare
+import io.github.deanalvero.apkatlas.disassemble
+import io.github.deanalvero.apkatlas.findUsages
 import io.github.deanalvero.apkatlas.toHtml
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -19,9 +25,24 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal enum class Operation { Picking, Reading, Exporting }
+internal enum class Operation { Picking, Reading, Inspecting, Exporting }
+
+internal sealed interface DexAction {
+    data class Open(val target: DexTarget, val offset: Int? = null) : DexAction
+    data class Find(val target: DexTarget) : DexAction
+    data object Back : DexAction
+}
+
+internal data class InspectionState(
+    val code: DexBytecode? = null,
+    val offset: Int? = null,
+    val usages: DexUsages? = null,
+) {
+    fun back() = if (code != null) copy(code = null, offset = null) else InspectionState()
+}
 
 internal data class ExplorerState(
+    val inspection: InspectionState = InspectionState(),
     val archive: ArchiveIndex? = null,
     val comparison: ApkComparison? = null,
     val operation: Operation? = null,
@@ -33,6 +54,7 @@ internal class ExplorerViewModel(private val dialogs: FileDialogs) : ViewModel()
     private val mutableState = MutableStateFlow(ExplorerState())
     val state = mutableState.asStateFlow()
     private var operation: Job? = null
+    private var baselineFile: ApkFile? = null
 
     fun open(sample: Boolean, perFile: Boolean) = analyze(sample, perFile, comparing = false)
 
@@ -56,13 +78,49 @@ internal class ExplorerViewModel(private val dialogs: FileDialogs) : ViewModel()
             mutableState.update { it.copy(comparison = diff) }
         } else {
             val index = withContext(Dispatchers.Default) { ArchiveIndex(report) }
-            mutableState.update { it.copy(archive = index, comparison = null) }
+            baselineFile = file
+            mutableState.update { it.copy(archive = index, comparison = null, inspection = InspectionState()) }
+        }
+    }
+
+    fun inspect(action: DexAction) {
+        if (action == DexAction.Back) {
+            mutableState.update { it.copy(inspection = it.inspection.back()) }
+            return
+        }
+        runOperation(Operation.Inspecting) {
+            val snapshot = state.value
+            val report = snapshot.archive?.report ?: return@runOperation
+            val file = baselineFile
+            val read: ReadApk<InspectionState> = { size, source ->
+                when (action) {
+                    is DexAction.Open -> snapshot.inspection.copy(
+                        code = report.disassemble(action.target, size, source),
+                        offset = action.offset,
+                    )
+                    is DexAction.Find -> InspectionState(usages = report.findUsages(action.target, size, source))
+                    DexAction.Back -> snapshot.inspection.back()
+                }
+            }
+            val result = withContext(Dispatchers.Default) {
+                file?.withApk(read) ?: run {
+                    val bytes = Res.readBytes("files/summit.apk")
+                    read(bytes.size.toLong(), ApkSource { offset, length ->
+                        bytes.copyOfRange(offset.toInt(), offset.toInt() + length)
+                    })
+                }
+            }
+            mutableState.update { it.copy(inspection = result) }
         }
     }
 
     fun export(format: ReportFormat) = runOperation(Operation.Exporting) {
         val snapshot = state.value
-        val report = snapshot.archive?.report?.copy(comparison = snapshot.comparison) ?: return@runOperation
+        val report = snapshot.archive?.report?.copy(
+            comparison = snapshot.comparison,
+            bytecode = snapshot.inspection.code,
+            usages = snapshot.inspection.usages,
+        ) ?: return@runOperation
         val base = report.fileName.substringBeforeLast('.').replace(Regex("[^a-zA-Z0-9_-]"), "_")
             .take(100).ifBlank { "apk" }
         val bytes = withContext(Dispatchers.Default) {
@@ -80,7 +138,10 @@ internal class ExplorerViewModel(private val dialogs: FileDialogs) : ViewModel()
     fun cancel() = operation?.cancel()
     fun dismissMessage() = mutableState.update { it.copy(message = null) }
     fun close() {
-        if (state.value.operation == null) mutableState.value = ExplorerState()
+        if (state.value.operation == null) {
+            baselineFile = null
+            mutableState.value = ExplorerState()
+        }
     }
 
     private fun runOperation(initial: Operation, action: suspend () -> Unit) {

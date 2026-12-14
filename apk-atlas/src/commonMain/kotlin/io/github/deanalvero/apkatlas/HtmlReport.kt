@@ -40,7 +40,7 @@ fun ApkReport.toHtml(): String = buildString {
     table("APK bytes", "Download estimate", "Packed bytes", "Original bytes", "Files") {
         row(apkSizeBytes, downloadSizeEstimateBytes, compressedBytes, uncompressedBytes, fileCount)
     }
-    append("<p>All sizes are in bytes. Download size estimates gzip level 9 on the whole APK. Store delivery can vary.</p>")
+    append("<p>All sizes are in bytes. Download size uses gzip on the whole APK. Web estimates use the browser default and other platforms use level 9. Store delivery can vary.</p>")
     if (warnings.isNotEmpty()) {
         append("<h2>Incomplete analysis</h2>")
         table("Section", "Reason") { warnings.forEach { row(it.path, it.message) } }
@@ -97,6 +97,28 @@ fun ApkReport.toHtml(): String = buildString {
         }
         append("<details><summary>AndroidManifest.xml</summary><pre>")
         append(info.xml.escapedXml()).append("</pre></details>")
+    }
+    usages?.let { result ->
+        append("<h2>DEX usages</h2>")
+        append("<p>").append(result.target.owner.escapedXml()).append(".")
+            .append(result.target.signature.escapedXml()).append("</p>")
+        append("<p>${result.sites.size} exact instruction matches · ${result.unindexedFiles} unindexed DEX files.")
+        if (result.truncated) append(" Results truncated.")
+        append("</p>")
+        table("DEX", "Caller", "Code offset", "Instruction") {
+            result.sites.forEach { site ->
+                row(site.caller.dex, "${site.caller.owner}.${site.caller.signature}", site.offset.address(), site.opcode)
+            }
+        }
+    }
+    bytecode?.let { code ->
+        append("<h2>Method bytecode</h2>")
+        append("<p>").append(code.target.dex.escapedXml()).append(" · ")
+            .append(code.target.owner.escapedXml()).append(".").append(code.target.signature.escapedXml()).append("</p>")
+        append("<p>${code.registers} registers · ${code.inputWords} incoming words · ${code.outputWords} outgoing words</p>")
+        table("Offset (code units)", "Instruction", "Operands") {
+            code.instructions.forEach { row(it.offset.address(), it.mnemonic, it.operands) }
+        }
     }
     append("<h2>DEX statistics</h2>")
     with(dexTotals) {
