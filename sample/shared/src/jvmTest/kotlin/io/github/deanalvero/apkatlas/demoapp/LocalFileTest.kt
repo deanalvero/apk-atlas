@@ -78,7 +78,7 @@ class LocalFileTest {
         val buffer = ByteArrayOutputStream()
         ZipOutputStream(buffer).use { out ->
             ZipFile(file).use { zip ->
-                for (name in listOf("AndroidManifest.xml", "classes.dex", "classes2.dex")) {
+                for (name in listOf("AndroidManifest.xml", "resources.arsc", "classes.dex", "classes2.dex")) {
                     val bytes = zip.getInputStream(zip.getEntry(name)).use { it.readBytes() }
                     if (name == "classes.dex") bytes.fill(127, 96, 100)
                     out.putNextEntry(ZipEntry(name))

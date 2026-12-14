@@ -9,6 +9,10 @@ internal enum class Order(val label: String) {
 }
 
 internal class ArchiveIndex(val report: ApkReport) {
+    val dexNames = report.dexFiles.map { it.name }
+    val resourceIds = report.resources.map { it.id }.toSet()
+    val types = report.resources.map { it.type }.distinct().sorted()
+    val configurations = report.resources.map { it.configuration }.distinct().sorted()
     val hasEstimates = report.entries.any { it.downloadSizeEstimateBytes != null }
     val xmlLines = report.manifest?.xml?.trimEnd()?.lines().orEmpty()
     val librariesByAbi = report.nativeLibraries.groupBy { it.abi }

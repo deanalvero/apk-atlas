@@ -39,7 +39,7 @@ class ExplorerViewModelTest {
     }
 
     @Test
-    fun cancelledPickersPreserveTheArchive() = runTest {
+    fun cancelledPickersPreserveTheBaselineAndComparison() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val dialogs = Dialogs()
@@ -49,10 +49,17 @@ class ExplorerViewModelTest {
             model.open(sample = false, perFile = false)
             runCurrent()
             val original = checkNotNull(idle().archive)
+            model.compare(sample = false)
+            runCurrent()
+            val comparison = checkNotNull(idle().comparison)
             dialogs.selection = null
+            model.compare(sample = false)
+            runCurrent()
+            assertSame(comparison, idle().comparison)
             model.open(sample = false, perFile = true)
             runCurrent()
             assertSame(original, idle().archive)
+            assertSame(comparison, idle().comparison)
             dialogs.selection = LocalApk(File("build.gradle.kts"))
             model.open(sample = false, perFile = false)
             runCurrent()

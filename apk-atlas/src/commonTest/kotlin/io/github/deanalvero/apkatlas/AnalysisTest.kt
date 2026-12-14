@@ -11,9 +11,9 @@ class AnalysisTest {
         val bytes = zip(MANIFEST, "classes.dex", "classes2.dex", "classes10.dex", "res/raw/classes.dex",
             "classes1.dex", "lib/arm64-v8a/libapp.so", "assets/hello", "resources.arsc")
         val report = ApkAtlas.analyze("example.apk", bytes)
-        assertEquals(2, report.schemaVersion)
+        assertEquals(3, report.schemaVersion)
         assertEquals(DexTotals(3, 0, 0, 0, 0), report.dexTotals)
-        assertEquals(listOf(MANIFEST, "classes.dex", "classes2.dex", "classes10.dex"), report.warnings.map { it.path })
+        assertEquals(listOf(MANIFEST, RESOURCE_TABLE, "classes.dex", "classes2.dex", "classes10.dex"), report.warnings.map { it.path })
         assertEquals("arm64-v8a", report.nativeLibraries.single().abi)
         assertEquals(report.compressedBytes, report.sizeBreakdown.sumOf { it.compressedBytes })
         assertEquals(2, report.sizeBreakdown.single { it.name == "Resources" }.fileCount)
@@ -37,7 +37,7 @@ class AnalysisTest {
         val bytes = zip(MANIFEST, "classes.dex", padding = 300_000)
         val events = mutableListOf<AnalysisProgress>()
         val report = ApkAtlas.analyze("demo.apk", bytes, AnalysisOptions { events += it })
-        assertEquals(AnalysisStage.entries - AnalysisStage.ENTRIES, events.map { it.stage }.distinct())
+        assertEquals(AnalysisStage.entries - AnalysisStage.ENTRIES - AnalysisStage.RESOURCES, events.map { it.stage }.distinct())
         assertEquals(AnalysisProgress(AnalysisStage.DOWNLOAD, report.apkSizeBytes, report.apkSizeBytes), events.last())
         assertFailsWith<CancellationException> {
             ApkAtlas.analyze("demo.apk", bytes, AnalysisOptions {

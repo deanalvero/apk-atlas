@@ -18,19 +18,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.deanalvero.apkatlas.ApkComparison
 import io.github.deanalvero.apkatlas.ApkReport
 import io.github.deanalvero.apkatlas.ManifestInfo
 import kotlin.math.roundToInt
 
-private enum class Page { Overview, Files, Manifest, Permissions, DEX, Native }
+private enum class Page { Overview, Files, Manifest, Permissions, DEX, Native, Resources, Compare }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun Analyzer(index: ArchiveIndex) {
+internal fun Analyzer(
+    index: ArchiveIndex,
+    comparison: ApkComparison?,
+    onCompare: (Boolean) -> Unit,
+    clearComparison: () -> Unit,
+) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
     val tabs = rememberSaveableStateHolder()
     BoxWithConstraints(Modifier.widthIn(max = 1120.dp).fillMaxSize()) {
         val compact = maxWidth < 750.dp
+        val scrollTabs = maxWidth < 1040.dp
         val inset = if (compact) 12.dp else 32.dp
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.padding(horizontal = inset, vertical = if (compact) 12.dp else 22.dp)) {
@@ -45,7 +52,7 @@ internal fun Analyzer(index: ArchiveIndex) {
                     )
                 }
             }
-            if (compact) {
+            if (scrollTabs) {
                 PrimaryScrollableTabRow(selectedTabIndex = selected, edgePadding = 4.dp, tabs = labels)
             } else {
                 PrimaryTabRow(selectedTabIndex = selected, tabs = labels)
@@ -58,7 +65,9 @@ internal fun Analyzer(index: ArchiveIndex) {
                     Page.Files -> Explorer(index)
                     Page.Manifest -> ManifestPage(index, padding)
                     Page.Permissions -> PermissionsPage(index.report, padding)
-                    Page.DEX -> DexPage(index.report, padding)
+                    Page.DEX -> DexPage(index, padding)
+                    Page.Resources -> ResourcesPage(index, padding)
+                    Page.Compare -> ComparePage(comparison, padding, onCompare, clearComparison)
                     Page.Native -> NativePage(index, padding)
                 }
             }

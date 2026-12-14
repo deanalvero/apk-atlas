@@ -6,6 +6,8 @@ import apkatlas.sample.shared.generated.resources.Res
 import io.github.deanalvero.apkatlas.AnalysisOptions
 import io.github.deanalvero.apkatlas.AnalysisProgress
 import io.github.deanalvero.apkatlas.ApkAtlas
+import io.github.deanalvero.apkatlas.ApkComparison
+import io.github.deanalvero.apkatlas.compare
 import io.github.deanalvero.apkatlas.InvalidApkException
 import io.github.deanalvero.apkatlas.toHtml
 import kotlinx.coroutines.CancellationException
@@ -21,6 +23,7 @@ internal enum class Operation { Picking, Reading, Exporting }
 
 internal data class ExplorerState(
     val archive: ArchiveIndex? = null,
+    val comparison: ApkComparison? = null,
     val operation: Operation? = null,
     val progress: AnalysisProgress? = null,
     val message: String? = null,
@@ -31,22 +34,35 @@ internal class ExplorerViewModel(private val dialogs: FileDialogs) : ViewModel()
     val state = mutableState.asStateFlow()
     private var operation: Job? = null
 
-    fun open(sample: Boolean, perFile: Boolean) = runOperation(Operation.Picking) {
+    fun open(sample: Boolean, perFile: Boolean) = analyze(sample, perFile, comparing = false)
+
+    fun compare(sample: Boolean) = analyze(sample, perFile = false, comparing = true)
+
+    fun clearComparison() = mutableState.update { it.copy(comparison = null) }
+
+    private fun analyze(sample: Boolean, perFile: Boolean, comparing: Boolean) = runOperation(Operation.Picking) {
+        val baseline = if (comparing) state.value.archive?.report ?: return@runOperation else null
         val file = if (sample) null else dialogs.openApk() ?: return@runOperation
         mutableState.update { it.copy(operation = Operation.Reading) }
-        val archive = withContext(Dispatchers.Default) {
-            val options = AnalysisOptions(estimateEntryDownloadSizes = perFile) { progress ->
-                mutableState.update { it.copy(progress = progress) }
-            }
-            val report = file?.analyzeApk(options)
-                ?: ApkAtlas.analyze("summit.apk", Res.readBytes("files/summit.apk"), options)
-            ArchiveIndex(report)
+        val options = AnalysisOptions(
+            estimateEntryDownloadSizes = perFile,
+            indexDexSymbols = !comparing,
+        ) { progress -> mutableState.update { it.copy(progress = progress) } }
+        val report = withContext(Dispatchers.Default) {
+            file?.analyzeApk(options) ?: ApkAtlas.analyze("summit.apk", Res.readBytes("files/summit.apk"), options)
         }
-        mutableState.update { it.copy(archive = archive) }
+        if (baseline != null) {
+            val diff = withContext(Dispatchers.Default) { ApkAtlas.compare(baseline, report) }
+            mutableState.update { it.copy(comparison = diff) }
+        } else {
+            val index = withContext(Dispatchers.Default) { ArchiveIndex(report) }
+            mutableState.update { it.copy(archive = index, comparison = null) }
+        }
     }
 
     fun export(format: ReportFormat) = runOperation(Operation.Exporting) {
-        val report = state.value.archive?.report ?: return@runOperation
+        val snapshot = state.value
+        val report = snapshot.archive?.report?.copy(comparison = snapshot.comparison) ?: return@runOperation
         val base = report.fileName.substringBeforeLast('.').replace(Regex("[^a-zA-Z0-9_-]"), "_")
             .take(100).ifBlank { "apk" }
         val bytes = withContext(Dispatchers.Default) {

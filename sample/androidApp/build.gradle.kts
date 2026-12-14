@@ -31,8 +31,8 @@ android {
         applicationId = "io.github.deanalvero.apkatlas.demoapp"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
     packaging {
         resources {

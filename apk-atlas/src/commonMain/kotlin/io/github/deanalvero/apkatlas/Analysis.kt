@@ -2,13 +2,15 @@ package io.github.deanalvero.apkatlas
 
 import kotlinx.serialization.Serializable
 
-enum class AnalysisStage { DIRECTORY, MANIFEST, DEX, DOWNLOAD, ENTRIES }
+enum class AnalysisStage { DIRECTORY, MANIFEST, RESOURCES, DEX, DOWNLOAD, ENTRIES }
 
 data class AnalysisProgress(val stage: AnalysisStage, val completed: Long = 0, val total: Long = 0)
 
 class AnalysisOptions(
     val estimateDownloadSize: Boolean = true,
     val estimateEntryDownloadSizes: Boolean = false,
+    val decodeResources: Boolean = true,
+    val indexDexSymbols: Boolean = true,
     val onProgress: (AnalysisProgress) -> Unit = {},
 )
 
@@ -29,6 +31,7 @@ data class ManifestInfo(
     val features: List<String>,
     val components: List<ComponentInfo>,
     val xml: String,
+    val rawLabel: String? = label,
 )
 
 @Serializable

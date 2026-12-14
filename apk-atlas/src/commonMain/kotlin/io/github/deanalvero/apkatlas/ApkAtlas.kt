@@ -21,6 +21,7 @@ data class ArchiveEntry(
     val fileCount: Int,
     val compressionMethod: Int?,
     val downloadSizeEstimateBytes: Long? = null,
+    val crc32: Long? = null,
 ) {
     val name: String get() = path.substringAfterLast('/')
     val parent: String get() = path.substringBeforeLast('/', "")
@@ -42,6 +43,10 @@ data class ApkReport(
     val sizeBreakdown: List<SizeGroup> = emptyList(),
     val downloadSizeEstimateBytes: Long? = null,
     val warnings: List<AnalysisWarning> = emptyList(),
+    val resources: List<ResourceValue> = emptyList(),
+    val comparison: ApkComparison? = null,
+    val dexClasses: List<DexClass> = emptyList(),
+    val dexPackages: List<DexPackage> = emptyList(),
 ) {
     fun toJson(): String = if (schemaVersion == 1) Json.encodeToString(this) else reportJson.encodeToString(this)
 }
@@ -88,9 +93,16 @@ object ApkAtlas {
         val manifest = section(MANIFEST) {
             BinaryManifest(zip.contents(payloads.first { it.path == MANIFEST })).read()
         }
+        val resourceFile = payloads.firstOrNull { it.path == RESOURCE_TABLE }
+        val resources = if (options.decodeResources && resourceFile != null) {
+            notify(AnalysisProgress(AnalysisStage.RESOURCES))
+            section(RESOURCE_TABLE) { ResourceTable(zip.contents(resourceFile)).read() }.orEmpty()
+        } else emptyList()
         val dex = payloads.filter { it.path.matches(dexName) }
             .sortedWith(compareBy<Payload> { it.path.length }.thenBy { it.path })
         val summaries = mutableListOf<DexSummary>()
+        val classes = mutableListOf<DexClass>()
+        val symbolBudget = SymbolBudget()
         var budget = 512L * 1024 * 1024
         for ((index, file) in dex.withIndex()) {
             if (index >= 256 || file.original > budget) {
@@ -99,7 +111,14 @@ object ApkAtlas {
             }
             notify(AnalysisProgress(AnalysisStage.DEX, index.toLong(), dex.size.toLong()))
             budget -= file.original
-            section(file.path) { DexReader(zip.contents(file)).read(file.path) }?.let(summaries::add)
+            section(file.path) {
+                val reader = DexReader(zip.contents(file))
+                val summary = reader.read(file.path)
+                summaries += summary
+                if (options.indexDexSymbols) {
+                    section("${file.path} symbols") { reader.symbols(summary, symbolBudget) }?.let(classes::addAll)
+                }
+            }
         }
         val totals = DexTotals(
             dex.size, summaries.size,
@@ -114,11 +133,17 @@ object ApkAtlas {
             val estimates = EntryEstimates(zip, notify)
             estimates.calculate(payloads, tree::recordEstimate)?.let(warnings::add)
         }
-        val archive = tree.report(fileName, size, schemaVersion = 2)
+        val archive = tree.report(fileName, size, schemaVersion = 3)
         return archive.copy(
-            manifest = manifest,
+            resources = resources,
+            manifest = manifest?.copy(
+                label = resources.resolveDefault(manifest.label),
+                versionName = resources.resolveDefault(manifest.versionName),
+            ),
             dexFiles = summaries,
             dexTotals = totals,
+            dexClasses = classes,
+            dexPackages = classes.packageStats(),
             nativeLibraries = archive.entries.libraries(),
             sizeBreakdown = archive.entries.breakdown(),
             downloadSizeEstimateBytes = estimate,
@@ -136,6 +161,7 @@ private class ArchiveTree {
         var compressed = 0L
         var original = 0L
         var files = 0
+        var crc32: Long? = null
         var explicit = false
         var estimatedFiles = 0
         var estimatedBytes = 0L
@@ -158,7 +184,7 @@ private class ArchiveTree {
         Node(path, method)
     }
 
-    fun add(path: String, packed: Long, unpacked: Long, method: Int) {
+    fun add(path: String, packed: Long, unpacked: Long, method: Int, crc: Long) {
         val directory = path.endsWith('/')
         val key = path.removeSuffix("/")
         checkApk(key.isNotEmpty() && '\u0000' !in key && '\\' !in key &&
@@ -168,6 +194,7 @@ private class ArchiveTree {
         checkApk(!entry.explicit && (entry.method == null) == directory, "The APK has conflicting paths.")
         entry.explicit = true
         if (!directory) {
+            entry.crc32 = crc
             entry.include(packed, unpacked)
             root.include(packed, unpacked)
         }
@@ -194,7 +221,8 @@ private class ArchiveTree {
         val entries = nodes.values.mapIndexed { index, node ->
             if (index % 512 == 0) yield()
             val estimate = node.estimatedBytes.takeIf { node.files > 0 && node.files == node.estimatedFiles }
-            ArchiveEntry(node.path, node.method == null, node.compressed, node.original, node.files, node.method, estimate)
+            val crc = if (schemaVersion >= 3) node.crc32 else null
+            ArchiveEntry(node.path, node.method == null, node.compressed, node.original, node.files, node.method, estimate, crc)
         }
         return ApkReport(schemaVersion, name, size, root.compressed, root.original, root.files, entries)
     }

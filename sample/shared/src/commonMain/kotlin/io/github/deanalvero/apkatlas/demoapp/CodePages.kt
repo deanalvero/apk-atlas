@@ -12,11 +12,11 @@ import io.github.deanalvero.apkatlas.ApkReport
 private const val DEX_REFERENCE_LIMIT = 65_536L
 
 @Composable
-internal fun DexPage(report: ApkReport, padding: PaddingValues) {
+internal fun DexSummaryList(report: ApkReport) {
     val total = report.dexTotals
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = padding,
+        contentPadding = PaddingValues(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {

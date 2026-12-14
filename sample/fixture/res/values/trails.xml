@@ -1,0 +1,12 @@
+<resources>
+    <color name="trail_marker">#6544D8</color>
+    <integer name="max_trails">24</integer>
+    <bool name="show_distance">true</bool>
+    <dimen name="marker_size">18dp</dimen>
+    <string name="title">@string/app_name</string>
+    <string-array name="difficulty">
+        <item>Easy</item>
+        <item>Moderate</item>
+        <item>Hard</item>
+    </string-array>
+</resources>

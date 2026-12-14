@@ -84,7 +84,9 @@ fun App() {
                         onOpen = { sample -> model.open(sample, perFile) },
                     )
                 } else {
-                    key(archive) { Analyzer(archive) }
+                    key(archive) {
+                        Analyzer(archive, state.comparison, model::compare, model::clearComparison)
+                    }
                 }
                 if (state.operation == Operation.Reading || state.operation == Operation.Exporting) {
                     ProgressDialog(state.operation == Operation.Reading, state.progress, onCancel = { model.cancel() })
@@ -167,7 +169,7 @@ private fun Welcome(
                     lineHeight = 40.sp, letterSpacing = (-1).sp, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "Inspect permissions, DEX files and native libraries. See what takes up space and export a report.",
+                    "Browse code and resources, compare two APKs and export a report.",
                     modifier = Modifier.widthIn(max = 408.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyLarge,
@@ -237,6 +239,7 @@ private fun ExportButton(compact: Boolean, enabled: Boolean, onExport: (ReportFo
 private fun ProgressDialog(reading: Boolean, progress: AnalysisProgress?, onCancel: () -> Unit) {
     val label = if (!reading) "Preparing report…" else when (progress?.stage) {
         null, AnalysisStage.DIRECTORY -> "Reading archive…"
+        AnalysisStage.RESOURCES -> "Decoding resources…"
         AnalysisStage.MANIFEST -> "Decoding manifest…"
         AnalysisStage.DEX -> "Analyzing DEX ${progress.completed + 1} of ${progress.total}…"
         AnalysisStage.ENTRIES -> "Recompressing file ${progress.completed + 1} of ${progress.total}…"

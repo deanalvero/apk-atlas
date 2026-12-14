@@ -55,7 +55,7 @@ internal class ZipDirectory(private val size: Long, private val source: ApkSourc
         return directory
     }
 
-    suspend fun visit(includeFiles: Boolean, accept: (String, Long, Long, Int) -> Unit): List<Payload> {
+    suspend fun visit(includeFiles: Boolean, accept: (String, Long, Long, Int, Long) -> Unit): List<Payload> {
         val directory = locate()
         checkApk(directory.count <= MAX_RECORDS && directory.length <= MAX_DIRECTORY,
             "This archive exceeds the directory limit of 100,000 records or 32 MiB.")
@@ -100,10 +100,10 @@ internal class ZipDirectory(private val size: Long, private val source: ApkSourc
             checkApk(offset <= directory.start - 30 && packed <= directory.start - offset - 30 - nameLength)
             val path = data.decodeToString(nameStart, extra)
             checkApk('\uFFFD' !in path, "An entry name is not valid UTF-8.")
-            if (path == MANIFEST || path.matches(dexName) || (includeFiles && !path.endsWith('/'))) {
+            if (path == MANIFEST || path == RESOURCE_TABLE || path.matches(dexName) || (includeFiles && !path.endsWith('/'))) {
                 payloads += Payload(path, offset, packed, original, method, data.u32(pos + 16), directory.start)
             }
-            accept(path, packed, original, method)
+            accept(path, packed, original, method, data.u32(pos + 16))
         }
         checkApk(cursor == data.size)
         val manifest = payloads.firstOrNull { it.path == MANIFEST }

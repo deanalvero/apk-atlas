@@ -45,6 +45,25 @@ fun ApkReport.toHtml(): String = buildString {
         append("<h2>Incomplete analysis</h2>")
         table("Section", "Reason") { warnings.forEach { row(it.path, it.message) } }
     }
+    comparison?.let { diff ->
+        append("<h2>Comparison with ").append(diff.candidate.escapedXml()).append("</h2>")
+        append("<p>Changes are relative to ").append(diff.baseline.escapedXml()).append(". File sizes are packed bytes.</p>")
+        table("Metric", "Before", "After", "Change") {
+            diff.metrics.forEach { row(it.name, it.before, it.after, it.delta) }
+        }
+        if (diff.warnings.isNotEmpty()) {
+            table("Candidate section", "Warning") { diff.warnings.forEach { row(it.path, it.message) } }
+        }
+        if (diff.permissionsAvailable) {
+            table("Permission", "Change") {
+                diff.permissionsAdded.forEach { row(it, "Added") }
+                diff.permissionsRemoved.forEach { row(it, "Removed") }
+            }
+        } else append("<p>Permission comparison unavailable.</p>")
+        table("File", "Change", "Before", "After", "Delta") {
+            diff.files.forEach { row(it.path, it.change, it.beforeBytes, it.afterBytes, it.packedDelta) }
+        }
+    }
     append("<h2>Packed size by category</h2>")
     table("Category", "Files", "Packed", "Original", "Share") {
         for (group in sizeBreakdown) {
@@ -89,6 +108,35 @@ fun ApkReport.toHtml(): String = buildString {
         table("Classes", "Defined methods", "Method references", "Strings", "Types", "Prototypes", "Fields") {
             row(dex.classes, dex.definedMethods, dex.referencedMethods, dex.strings, dex.types, dex.prototypes, dex.fields)
         }
+    }
+    if (dexPackages.isNotEmpty()) {
+        append("<details><summary>DEX packages</summary>")
+        table("Package", "Classes", "Defined methods", "Method IDs", "Field IDs", "Instruction bytes") {
+            dexPackages.forEach {
+                row(it.name.ifEmpty { "(default)" }, it.classes, it.definedMethods, it.referencedMethods, it.fields, it.instructionBytes)
+            }
+        }
+        append("</details><details><summary>DEX classes and members</summary>")
+        append("<p>Referenced members have no definition in that DEX. Sizes count instruction bytes only.</p>")
+        for (cls in dexClasses) {
+            append("<details><summary>").append(cls.name.escapedXml()).append(" · ").append(cls.dex.escapedXml())
+            append(if (cls.accessFlags == null) " · referenced" else " · defined")
+            append("</summary>")
+            cls.superClass?.let { append("<p>Extends ").append(it.escapedXml()).append("</p>") }
+            table("Kind", "Signature", "Status", "Instruction bytes") {
+                cls.fields.forEach { row("Field", it.signature, if (it.accessFlags == null) "Referenced" else "Defined", null) }
+                cls.methods.forEach { row("Method", it.signature, it.dispatch ?: "Referenced", it.instructionBytes) }
+            }
+            append("</details>")
+        }
+        append("</details>")
+    }
+    if (resources.isNotEmpty()) {
+        append("<details><summary>Compiled resources</summary>")
+        table("ID", "Package", "Type", "Name", "Configuration", "Value") {
+            resources.forEach { row(it.id, it.packageName, it.type, it.name, it.configuration, it.value) }
+        }
+        append("</details>")
     }
     append("<h2>Native libraries</h2>")
     if (nativeLibraries.isEmpty()) append("<p>No packaged native libraries.</p>")
