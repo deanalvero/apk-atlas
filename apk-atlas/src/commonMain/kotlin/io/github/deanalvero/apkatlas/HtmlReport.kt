@@ -1,0 +1,109 @@
+package io.github.deanalvero.apkatlas
+
+fun ApkReport.toHtml(): String = buildString {
+    append(
+        """
+        <!doctype html><html lang="en"><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+        <title>APK Atlas · ${fileName.escapedXml()}</title>
+        <style>
+        *{box-sizing:border-box}body{background:#f6f7fc;color:#20213b;margin:0 auto;padding:4vw;
+        max-width:1140px;font:15px/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
+        h1{line-height:1.2}h2{margin:1.6em 0 .5em}strong,summary{color:#5836c8;font-weight:700}
+        div,details{border-radius:14px;border:1px solid #e0e2ef;background:white;overflow:auto;margin:12px 0}
+        details{padding:16px}summary{cursor:pointer}pre{font-size:13px;white-space:pre-wrap}
+        table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px 14px;
+        border-bottom:1px solid #eeeff5;min-width:95px;font-variant-numeric:tabular-nums}
+        th{background:#ece9ff;color:#402389}td:first-child{min-width:148px}
+        progress{width:100%;accent-color:#6743dd}p{color:#515570}
+        @media print{body{padding:0}div{overflow:visible}tr{break-inside:avoid}table{font-size:10px}td,th{min-width:0}}
+        </style></head><body><strong>APK ATLAS &nbsp; / &nbsp; ANALYSIS REPORT</strong>
+        <h1>${fileName.escapedXml()}</h1>
+        """.trimIndent(),
+    )
+
+    fun row(vararg cells: Any?) {
+        append("<tr>")
+        cells.forEach { append("<td>").append(it?.toString()?.escapedXml() ?: "—").append("</td>") }
+        append("</tr>")
+    }
+
+    fun table(vararg headers: String, body: () -> Unit) {
+        append("<div><table><thead><tr>")
+        headers.forEach { append("<th>").append(it.escapedXml()).append("</th>") }
+        append("</tr></thead><tbody>")
+        body()
+        append("</tbody></table></div>")
+    }
+
+    table("APK bytes", "Download estimate", "Packed bytes", "Original bytes", "Files") {
+        row(apkSizeBytes, downloadSizeEstimateBytes, compressedBytes, uncompressedBytes, fileCount)
+    }
+    append("<p>All sizes are in bytes. Download size estimates gzip level 9 on the whole APK. Store delivery can vary.</p>")
+    if (warnings.isNotEmpty()) {
+        append("<h2>Incomplete analysis</h2>")
+        table("Section", "Reason") { warnings.forEach { row(it.path, it.message) } }
+    }
+    append("<h2>Packed size by category</h2>")
+    table("Category", "Files", "Packed", "Original", "Share") {
+        for (group in sizeBreakdown) {
+            append("<tr><td>${group.name.escapedXml()}</td><td>${group.fileCount}</td>")
+            append("<td>${group.compressedBytes}</td><td>${group.uncompressedBytes}</td>")
+            append("<td><progress value=\"${group.compressedBytes}\" max=\"${compressedBytes.coerceAtLeast(1)}\"></progress></td></tr>")
+        }
+    }
+    manifest?.let { info ->
+        append("<h2>Android manifest</h2>")
+        table("Application", "Value") {
+            row("Package", info.packageName)
+            row("Label", info.label)
+            row("Version name", info.versionName)
+            row("Version code", info.versionCode)
+            row("Minimum SDK", info.minSdk)
+            row("Target SDK", info.targetSdk)
+            row("Compile SDK", info.compileSdk)
+            row("Debuggable", info.debuggable)
+            row("Allow backup", info.allowBackup)
+            row("Cleartext traffic", info.usesCleartextTraffic)
+        }
+        append("<h2>Permissions and features</h2>")
+        table("Type", "Name") {
+            info.requestedPermissions.forEach { row("Requested", it) }
+            info.declaredPermissions.forEach { row("Declared", it) }
+            info.features.forEach { row("Feature", it) }
+        }
+        table("Component", "Name", "Exported", "Launcher") {
+            info.components.forEach { row(it.kind, it.name, it.exported, it.launcher) }
+        }
+        append("<details><summary>AndroidManifest.xml</summary><pre>")
+        append(info.xml.escapedXml()).append("</pre></details>")
+    }
+    append("<h2>DEX statistics</h2>")
+    with(dexTotals) {
+        append("<p>$filesAnalyzed of $filesFound analyzed · $classes classes · $definedMethods defined methods · ")
+        append("$referencedMethods references summed across files. The 65,536 reference limit applies per file.</p>")
+    }
+    for (dex in dexFiles) {
+        append("<strong>${dex.name.escapedXml()} · DEX ${dex.version.escapedXml()} · ${dex.sizeBytes} bytes</strong>")
+        table("Classes", "Defined methods", "Method references", "Strings", "Types", "Prototypes", "Fields") {
+            row(dex.classes, dex.definedMethods, dex.referencedMethods, dex.strings, dex.types, dex.prototypes, dex.fields)
+        }
+    }
+    append("<h2>Native libraries</h2>")
+    if (nativeLibraries.isEmpty()) append("<p>No packaged native libraries.</p>")
+    for ((abi, libraries) in nativeLibraries.groupBy { it.abi }) {
+        table(abi, "Packed", "Original") {
+            libraries.forEach { row(it.name, it.compressedBytes, it.uncompressedBytes) }
+            row("Total", libraries.sumOf { it.compressedBytes }, libraries.sumOf { it.uncompressedBytes })
+        }
+    }
+    append("<h2>Archive files</h2>")
+    append("<p>Optional per-file estimates use independent DEFLATE streams. They do not add up to the APK download estimate.</p>")
+    table("Path", "Packed", "Original", "Est. download", "ZIP method") {
+        for (entry in entries) {
+            if (!entry.isDirectory) row(entry.path, entry.compressedBytes, entry.uncompressedBytes, entry.downloadSizeEstimateBytes, entry.compressionMethod)
+        }
+    }
+    append("</body></html>")
+}

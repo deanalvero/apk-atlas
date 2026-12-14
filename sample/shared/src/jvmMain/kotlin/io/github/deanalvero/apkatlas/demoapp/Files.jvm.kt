@@ -1,0 +1,79 @@
+package io.github.deanalvero.apkatlas.demoapp
+
+import androidx.compose.runtime.Composable
+import io.github.deanalvero.apkatlas.ApkSource
+import java.awt.KeyboardFocusManager
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import javax.swing.JFileChooser
+import javax.swing.JOptionPane
+import javax.swing.filechooser.FileNameExtensionFilter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+internal class LocalApk(private val file: File) : ApkFile {
+    override val name: String get() = file.name
+
+    override suspend fun <T> withApk(block: ReadApk<T>): T = withContext(Dispatchers.IO) {
+        RandomAccessFile(file, "r").use { input ->
+            block(input.length(), ApkSource { offset, length ->
+                input.seek(offset)
+                ByteArray(length).also { input.readFully(it) }
+            })
+        }
+    }
+}
+
+@Composable
+internal actual fun rememberFileDialogs(): FileDialogs = DesktopDialogs
+
+private object DesktopDialogs : FileDialogs {
+    private val owner get() = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
+
+    override suspend fun openApk(): ApkFile? = withContext(Dispatchers.Main) {
+        val chooser = JFileChooser().apply {
+            dialogTitle = "Import APK"
+            fileFilter = FileNameExtensionFilter("Android packages (*.apk)", "apk")
+        }
+        if (chooser.showOpenDialog(owner) == JFileChooser.APPROVE_OPTION) LocalApk(chooser.selectedFile) else null
+    }
+
+    override suspend fun saveJson(name: String, bytes: ByteArray): Boolean {
+        val destination = withContext(Dispatchers.Main) {
+            val chooser = JFileChooser().apply {
+                dialogTitle = "Export report"
+                selectedFile = File(name)
+                fileFilter = FileNameExtensionFilter("JSON report", "json")
+            }
+            if (chooser.showSaveDialog(owner) != JFileChooser.APPROVE_OPTION) return@withContext null
+            val target = chooser.selectedFile.withJsonExtension()
+            if (target.exists()) {
+                val answer = JOptionPane.showConfirmDialog(
+                    owner, "Replace ${target.name}?", "Export report",
+                    JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE,
+                )
+                if (answer != JOptionPane.YES_OPTION) return@withContext null
+            }
+            target
+        } ?: return false
+        writeReport(destination, bytes)
+        return true
+    }
+}
+
+internal fun File.withJsonExtension(): File =
+    if (extension.equals("json", ignoreCase = true)) this else File(parentFile, "$name.json")
+
+internal suspend fun writeReport(destination: File, bytes: ByteArray) = withContext(Dispatchers.IO) {
+    val target = destination.toPath().toAbsolutePath()
+    val temp = Files.createTempFile(target.parent, ".atlas-", ".tmp")
+    try {
+        Files.write(temp, bytes)
+        Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING)
+    } finally {
+        Files.deleteIfExists(temp)
+    }
+    Unit
+}

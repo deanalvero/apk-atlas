@@ -1,0 +1,2 @@
+Summit is a small, resources-only example built for APK Atlas.
+It contains no executable code. Browse the nested catalog to inspect individual files.
