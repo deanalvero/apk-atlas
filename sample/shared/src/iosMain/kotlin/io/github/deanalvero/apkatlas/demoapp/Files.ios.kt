@@ -74,7 +74,7 @@ private class IosDialogs(host: UIViewController) : FileDialogs {
         return present(picker)?.let(::IosApk)
     }
 
-    override suspend fun saveJson(name: String, bytes: ByteArray): Boolean {
+    override suspend fun saveReport(name: String, format: ReportFormat, bytes: ByteArray): Boolean {
         val folder = NSTemporaryDirectory() + "/atlas-" + NSUUID().UUIDString
         val path = "$folder/$name"
         try {

@@ -59,10 +59,10 @@ private object BrowserDialogs : FileDialogs {
         input.click()
     }
 
-    override suspend fun saveJson(name: String, bytes: ByteArray): Boolean {
+    override suspend fun saveReport(name: String, format: ReportFormat, bytes: ByteArray): Boolean {
         val data = Uint8Array(bytes.size)
         for (i in bytes.indices) data[i] = bytes[i]
-        val url = URL.createObjectURL(reportBlob(data, "application/json"))
+        val url = URL.createObjectURL(reportBlob(data, format.mimeType))
         val anchor = document.createElement("a") as HTMLAnchorElement
         try {
             anchor.href = url

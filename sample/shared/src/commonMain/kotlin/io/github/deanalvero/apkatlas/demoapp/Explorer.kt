@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,7 +31,9 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun Explorer(index: ArchiveIndex) {
     var query by rememberSaveable { mutableStateOf("") }
-    var expanded by remember { mutableStateOf(emptySet<String>()) }
+    var expanded by rememberSaveable(
+        stateSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() }),
+    ) { mutableStateOf(emptySet()) }
     var order by rememberSaveable { mutableStateOf(Order.Name) }
     var selection by remember { mutableStateOf<ArchiveEntry?>(null) }
     val listState = rememberLazyListState()
@@ -43,6 +46,7 @@ internal fun Explorer(index: ArchiveIndex) {
     val searching = query.isNotBlank()
     BoxWithConstraints(Modifier.widthIn(max = 1120.dp).fillMaxSize()) {
         val compact = maxWidth < 650.dp
+        val estimates = maxWidth >= 830.dp && index.hasEstimates
         val margin = if (compact) 12.dp else 32.dp
         LazyColumn(
             state = listState,
@@ -64,6 +68,7 @@ internal fun Explorer(index: ArchiveIndex) {
                         Text(if (searching) "Path" else "Name", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
                         SizeCell(if (compact) "Packed" else "Compressed", compact, header = true)
                         SizeCell("Original", compact, header = true)
+                        if (estimates) SizeCell("Est. download", compact, header = true)
                     }
                 }
             }
@@ -75,7 +80,7 @@ internal fun Explorer(index: ArchiveIndex) {
                 }
             }
             items(rows, key = { "entry/${it.path}" }, contentType = { "entry" }) { entry ->
-                EntryRow(entry, entry.path in expanded, searching, compact) {
+                EntryRow(entry, entry.path in expanded, searching, compact, estimates) {
                     if (entry.isDirectory && !searching && entry.fileCount != 0) {
                         expanded = if (entry.path in expanded) expanded - entry.path else expanded + entry.path
                     } else {
@@ -89,7 +94,7 @@ internal fun Explorer(index: ArchiveIndex) {
 }
 
 @Composable
-private fun Summary(report: ApkReport, compact: Boolean) {
+internal fun ArchiveHeading(report: ApkReport, compact: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -104,7 +109,10 @@ private fun Summary(report: ApkReport, compact: Boolean) {
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    Spacer(Modifier.height(20.dp))
+}
+
+@Composable
+internal fun Summary(report: ApkReport, compact: Boolean, overview: Boolean = false) {
     Surface(
         shape = RoundedCornerShape(18.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -115,7 +123,12 @@ private fun Summary(report: ApkReport, compact: Boolean) {
         ) {
             Metric(Glyph.Box, "APK size", report.apkSizeBytes, compact)
             VerticalDivider()
-            Metric(Glyph.Shrink, if (compact) "Packed" else "Compressed files", report.compressedBytes, compact)
+            if (overview && report.downloadSizeEstimateBytes != null) {
+                Metric(Glyph.Shrink, if (compact) "Est. download" else "Estimated download",
+                    checkNotNull(report.downloadSizeEstimateBytes), compact)
+            } else {
+                Metric(Glyph.Shrink, if (compact) "Packed" else "Compressed files", report.compressedBytes, compact)
+            }
             VerticalDivider()
             Metric(Glyph.Layers, if (compact) "Original" else "Original files", report.uncompressedBytes, compact)
         }
@@ -185,7 +198,7 @@ private fun Toolbar(
 
 @Composable
 private fun EntryRow(
-    entry: ArchiveEntry, expanded: Boolean, searching: Boolean, compact: Boolean, onClick: () -> Unit,
+    entry: ArchiveEntry, expanded: Boolean, searching: Boolean, compact: Boolean, estimates: Boolean, onClick: () -> Unit,
 ) {
     val expandable = entry.isDirectory && !searching && entry.fileCount > 0
     val indent = if (searching) 0 else entry.path.count { it == '/' }.coerceAtMost(if (compact) 3 else 10)
@@ -220,6 +233,7 @@ private fun EntryRow(
                 }
                 SizeCell(entry.compressedBytes.sizeLabel(), compact)
                 SizeCell(entry.uncompressedBytes.sizeLabel(), compact)
+                if (estimates) SizeCell(entry.downloadSizeEstimateBytes?.sizeLabel() ?: "—", compact)
             }
             HorizontalDivider()
         }
@@ -245,6 +259,7 @@ private fun EntryDialog(entry: ArchiveEntry, onDismiss: () -> Unit) {
                     HorizontalDivider()
                     Text("Compressed  ·  ${entry.compressedBytes} bytes")
                     Text("Original  ·  ${entry.uncompressedBytes} bytes")
+                    entry.downloadSizeEstimateBytes?.let { Text("Estimated download  ·  $it bytes") }
                     Text(when (val method = entry.compressionMethod) {
                         null -> "Files  ·  ${entry.fileCount}"
                         0 -> "Stored without compression"

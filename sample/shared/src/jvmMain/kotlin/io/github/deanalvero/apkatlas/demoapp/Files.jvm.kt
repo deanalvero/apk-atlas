@@ -40,15 +40,15 @@ private object DesktopDialogs : FileDialogs {
         if (chooser.showOpenDialog(owner) == JFileChooser.APPROVE_OPTION) LocalApk(chooser.selectedFile) else null
     }
 
-    override suspend fun saveJson(name: String, bytes: ByteArray): Boolean {
+    override suspend fun saveReport(name: String, format: ReportFormat, bytes: ByteArray): Boolean {
         val destination = withContext(Dispatchers.Main) {
             val chooser = JFileChooser().apply {
                 dialogTitle = "Export report"
                 selectedFile = File(name)
-                fileFilter = FileNameExtensionFilter("JSON report", "json")
+                fileFilter = FileNameExtensionFilter("$format report", format.extension)
             }
             if (chooser.showSaveDialog(owner) != JFileChooser.APPROVE_OPTION) return@withContext null
-            val target = chooser.selectedFile.withJsonExtension()
+            val target = chooser.selectedFile.withExtension(format)
             if (target.exists()) {
                 val answer = JOptionPane.showConfirmDialog(
                     owner, "Replace ${target.name}?", "Export report",
@@ -63,8 +63,8 @@ private object DesktopDialogs : FileDialogs {
     }
 }
 
-internal fun File.withJsonExtension(): File =
-    if (extension.equals("json", ignoreCase = true)) this else File(parentFile, "$name.json")
+internal fun File.withExtension(format: ReportFormat): File =
+    if (extension.equals(format.extension, ignoreCase = true)) this else File(parentFile, "$name.${format.extension}")
 
 internal suspend fun writeReport(destination: File, bytes: ByteArray) = withContext(Dispatchers.IO) {
     val target = destination.toPath().toAbsolutePath()

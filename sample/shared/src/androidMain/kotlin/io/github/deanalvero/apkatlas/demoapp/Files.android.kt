@@ -71,9 +71,9 @@ private class AndroidDialogs(private val context: Context) : ViewModel(), FileDi
         }
     }
 
-    override suspend fun saveJson(name: String, bytes: ByteArray): Boolean {
+    override suspend fun saveReport(name: String, format: ReportFormat, bytes: ByteArray): Boolean {
         val uri = select(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-            type = "application/json"
+            type = format.mimeType
             putExtra(Intent.EXTRA_TITLE, name)
         }) ?: return false
         withContext(Dispatchers.IO) {

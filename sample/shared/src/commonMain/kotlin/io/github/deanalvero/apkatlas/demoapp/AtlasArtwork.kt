@@ -126,7 +126,6 @@ internal fun PackageArt(modifier: Modifier) {
                 layer(36f, Color(0xFFF0EBFF), Color(0xFFB3A0FF), Color(0xFF856CEF))
                 layer(1f, Color(0xFFAB95FF), Color(0xFF7550F6), Color(0xFF5132C9))
                 layer(-37f, Color(0xFF926AFF), purple, Color(0xFF3A239B))
-
                 translate(0f, -37f) {
                     val line = Path().apply {
                         moveTo(0f, -21f)

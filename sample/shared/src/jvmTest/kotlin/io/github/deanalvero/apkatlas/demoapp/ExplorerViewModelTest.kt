@@ -1,52 +1,71 @@
 package io.github.deanalvero.apkatlas.demoapp
 
+import io.github.deanalvero.apkatlas.toHtml
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ExplorerViewModelTest {
+    private val summit = LocalApk(File("src/commonMain/composeResources/files/summit.apk"))
+
     private class Dialogs : FileDialogs {
-        var selection: ApkFile? = LocalApk(File("src/commonMain/composeResources/files/summit.apk"))
-        var save: (String, ByteArray) -> Boolean = { _, _ -> false }
+        var selection: ApkFile? = null
+        var accept = true
+        var fail = false
+        var saved: Pair<String, ByteArray>? = null
 
         override suspend fun openApk() = selection
-        override suspend fun saveJson(name: String, bytes: ByteArray) = save(name, bytes)
+
+        override suspend fun saveReport(name: String, format: ReportFormat, bytes: ByteArray): Boolean {
+            if (fail) error("Write failed")
+            if (accept) saved = name to bytes
+            return accept
+        }
     }
 
     @Test
-    fun cancellationAndErrorsPreserveTheArchive() = runTest {
-        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+    fun cancelledPickersPreserveTheArchive() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val dialogs = Dialogs()
             val model = ExplorerViewModel(dialogs)
             suspend fun idle() = model.state.first { it.operation == null }
-            model.open()
+            dialogs.selection = summit
+            model.open(sample = false, perFile = false)
+            runCurrent()
             val original = checkNotNull(idle().archive)
             dialogs.selection = null
-            model.open()
+            model.open(sample = false, perFile = true)
+            runCurrent()
             assertSame(original, idle().archive)
-            assertNull(idle().message)
-            model.export()
-            assertNull(idle().message)
             dialogs.selection = LocalApk(File("build.gradle.kts"))
-            model.open()
+            model.open(sample = false, perFile = false)
+            runCurrent()
             assertTrue(!idle().message.isNullOrBlank())
             assertSame(original, idle().archive)
-            dialogs.save = { _, _ -> error("Disk full") }
-            model.export()
+            dialogs.accept = false
+            model.export(ReportFormat.JSON)
+            runCurrent()
+            assertNull(idle().message)
+            assertNull(dialogs.saved)
+            dialogs.fail = true
+            model.export(ReportFormat.HTML)
+            runCurrent()
             assertTrue(idle().message.orEmpty().contains("save"))
             assertSame(original, idle().archive)
         } finally {
@@ -55,35 +74,43 @@ class ExplorerViewModelTest {
     }
 
     @Test
-    fun exportWritesTheCompleteArchiveAndReplacesOldContents() = runTest {
+    fun reportNamesAndBytesSurviveExportAndReplacement() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val folder = Files.createTempDirectory("atlas-test").toFile()
-        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         try {
-            var saved: Pair<String, ByteArray>? = null
-            val dialogs = Dialogs().apply {
-                save = { name, bytes ->
-                    saved = name to bytes
-                    true
-                }
-            }
+            val dialogs = Dialogs().apply { selection = summit }
             val model = ExplorerViewModel(dialogs)
-            model.open()
+            model.open(sample = false, perFile = false)
+            runCurrent()
             val report = checkNotNull(model.state.first { it.operation == null }.archive).report
-            model.export()
-            model.state.first { it.operation == null }
-            val (name, bytes) = checkNotNull(saved)
-            assertEquals("summit-atlas.json", name)
-            assertContentEquals(report.toJson().encodeToByteArray(), bytes)
-            val target = File(folder, "report").withJsonExtension()
-            assertEquals("report.json", target.name)
-            assertEquals("REPORT.JSON", File("REPORT.JSON").withJsonExtension().name)
-            target.writeBytes(ByteArray(bytes.size + 30))
-            writeReport(target, bytes)
-            assertContentEquals(bytes, target.readBytes())
-            assertEquals(1, folder.listFiles()?.size)
+            for (format in ReportFormat.entries) {
+                model.export(format)
+                runCurrent()
+                model.state.first { it.operation == null }
+                val (name, bytes) = checkNotNull(dialogs.saved)
+                assertEquals("summit-atlas.${format.extension}", name)
+                val expected = if (format == ReportFormat.JSON) report.toJson() else report.toHtml()
+                assertContentEquals(expected.encodeToByteArray(), bytes)
+                val target = File(folder, "report").withExtension(format)
+                assertEquals(target, target.withExtension(format))
+                assertEquals("REPORT.${format.name}", File("REPORT.${format.name}").withExtension(format).name)
+                target.writeBytes(ByteArray(bytes.size + 1))
+                writeReport(target, bytes)
+                assertContentEquals(bytes, target.readBytes())
+                assertTrue(target.readText().contains(report.fileName))
+            }
+            assertEquals(2, folder.listFiles()?.size)
         } finally {
             Dispatchers.resetMain()
             folder.deleteRecursively()
         }
+    }
+
+    @Test
+    fun shortReadClosesTheHandleAndAllowsReopening() = runTest {
+        assertFailsWith<java.io.EOFException> {
+            summit.withApk { size, source -> source.read(size - 1, 2) }
+        }
+        assertEquals("summit.apk", summit.analyzeApk().fileName)
     }
 }

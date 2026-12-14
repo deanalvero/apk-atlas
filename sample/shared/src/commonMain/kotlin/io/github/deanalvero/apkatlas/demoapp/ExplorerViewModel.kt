@@ -3,8 +3,11 @@ package io.github.deanalvero.apkatlas.demoapp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import apkatlas.sample.shared.generated.resources.Res
+import io.github.deanalvero.apkatlas.AnalysisOptions
+import io.github.deanalvero.apkatlas.AnalysisProgress
 import io.github.deanalvero.apkatlas.ApkAtlas
 import io.github.deanalvero.apkatlas.InvalidApkException
+import io.github.deanalvero.apkatlas.toHtml
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,6 +22,7 @@ internal enum class Operation { Picking, Reading, Exporting }
 internal data class ExplorerState(
     val archive: ArchiveIndex? = null,
     val operation: Operation? = null,
+    val progress: AnalysisProgress? = null,
     val message: String? = null,
 )
 
@@ -27,24 +31,33 @@ internal class ExplorerViewModel(private val dialogs: FileDialogs) : ViewModel()
     val state = mutableState.asStateFlow()
     private var operation: Job? = null
 
-    fun open(sample: Boolean = false) = runOperation(Operation.Picking) {
+    fun open(sample: Boolean, perFile: Boolean) = runOperation(Operation.Picking) {
         val file = if (sample) null else dialogs.openApk() ?: return@runOperation
         mutableState.update { it.copy(operation = Operation.Reading) }
         val archive = withContext(Dispatchers.Default) {
-            val report = file?.inspectArchive() ?: ApkAtlas.inspectArchive("summit.apk", Res.readBytes("files/summit.apk"))
+            val options = AnalysisOptions(estimateEntryDownloadSizes = perFile) { progress ->
+                mutableState.update { it.copy(progress = progress) }
+            }
+            val report = file?.analyzeApk(options)
+                ?: ApkAtlas.analyze("summit.apk", Res.readBytes("files/summit.apk"), options)
             ArchiveIndex(report)
         }
         mutableState.update { it.copy(archive = archive) }
     }
 
-    fun export() = runOperation(Operation.Exporting) {
+    fun export(format: ReportFormat) = runOperation(Operation.Exporting) {
         val report = state.value.archive?.report ?: return@runOperation
         val base = report.fileName.substringBeforeLast('.').replace(Regex("[^a-zA-Z0-9_-]"), "_")
             .take(100).ifBlank { "apk" }
-        val bytes = withContext(Dispatchers.Default) { report.toJson().encodeToByteArray() }
+        val bytes = withContext(Dispatchers.Default) {
+            when (format) {
+                ReportFormat.JSON -> report.toJson()
+                ReportFormat.HTML -> report.toHtml()
+            }.encodeToByteArray()
+        }
         mutableState.update { it.copy(operation = Operation.Picking) }
-        if (dialogs.saveJson("$base-atlas.json", bytes)) {
-            mutableState.update { it.copy(message = "JSON report exported") }
+        if (dialogs.saveReport("$base-atlas.${format.extension}", format, bytes)) {
+            mutableState.update { it.copy(message = "$format report exported") }
         }
     }
 
@@ -69,7 +82,8 @@ internal class ExplorerViewModel(private val dialogs: FileDialogs) : ViewModel()
                 else "Couldn’t read this APK. Check file access and try again."
                 mutableState.update { it.copy(message = message) }
             } finally {
-                mutableState.update { it.copy(operation = null) }
+                operation = null
+                mutableState.update { it.copy(operation = null, progress = null) }
             }
         }
     }

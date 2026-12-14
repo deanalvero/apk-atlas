@@ -5,6 +5,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -12,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -19,6 +21,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.deanalvero.apkatlas.AnalysisProgress
+import io.github.deanalvero.apkatlas.AnalysisStage
 
 private val Light = lightColorScheme(
     primary = Color(0xFF6141DB), onPrimary = Color.White,
@@ -43,6 +47,7 @@ fun App() {
     val model = viewModel { ExplorerViewModel(dialogs) }
     val state by model.state.collectAsStateWithLifecycle()
     val systemDark = isSystemInDarkTheme()
+    var perFile by rememberSaveable { mutableStateOf(false) }
     var dark by rememberSaveable(systemDark) { mutableStateOf(systemDark) }
     val notifications = remember { SnackbarHostState() }
     LaunchedEffect(state.message) {
@@ -64,7 +69,7 @@ fun App() {
                     dark = dark,
                     onTheme = { dark = !dark },
                     onClose = model::close,
-                    onImport = { model.open() },
+                    onImport = { model.open(sample = false, perFile = perFile) },
                     onExport = model::export,
                 )
             },
@@ -72,22 +77,17 @@ fun App() {
             Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets), contentAlignment = Alignment.Center) {
                 val archive = state.archive
                 if (archive == null) {
-                    Welcome(enabled = state.operation == null, onOpen = model::open)
+                    Welcome(
+                        enabled = state.operation == null,
+                        perFile = perFile,
+                        onToggle = { perFile = it },
+                        onOpen = { sample -> model.open(sample, perFile) },
+                    )
                 } else {
-                    key(archive) { Explorer(archive) }
+                    key(archive) { Analyzer(archive) }
                 }
                 if (state.operation == Operation.Reading || state.operation == Operation.Exporting) {
-                    val reading = state.operation == Operation.Reading
-                    Dialog(onDismissRequest = { if (reading) model.cancel() }) {
-                        Surface(shape = RoundedCornerShape(24.dp)) {
-                            Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                CircularProgressIndicator()
-                                Spacer(Modifier.height(18.dp))
-                                Text(if (reading) "Reading archive…" else "Preparing report…")
-                                if (reading) TextButton(onClick = { model.cancel() }) { Text("Cancel") }
-                            }
-                        }
-                    }
+                    ProgressDialog(state.operation == Operation.Reading, state.progress, onCancel = { model.cancel() })
                 }
             }
         }
@@ -102,12 +102,12 @@ private fun AtlasBar(
     onTheme: () -> Unit,
     onClose: () -> Unit,
     onImport: () -> Unit,
-    onExport: () -> Unit,
+    onExport: (ReportFormat) -> Unit,
 ) {
     Surface {
         Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val compact = maxWidth < 600.dp
+                val compact = maxWidth < 660.dp
                 Row(
                     modifier = Modifier.fillMaxWidth().height(if (compact) 64.dp else 76.dp)
                         .padding(horizontal = if (compact) 8.dp else 32.dp),
@@ -128,11 +128,7 @@ private fun AtlasBar(
                         } else {
                             OutlinedButton(onClick = onImport, enabled = enabled) { Text("Import APK") }
                         }
-                        Button(onClick = onExport, enabled = enabled) {
-                            Mark(Glyph.Export, side = 18.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Export JSON")
-                        }
+                        ExportButton(compact, enabled, onExport)
                     }
                     IconButton(onClick = onTheme) {
                         Mark(if (dark) Glyph.Sun else Glyph.Moon, if (dark) "Use light theme" else "Use dark theme", side = 22.dp)
@@ -145,7 +141,12 @@ private fun AtlasBar(
 }
 
 @Composable
-private fun Welcome(enabled: Boolean, onOpen: (Boolean) -> Unit) {
+private fun Welcome(
+    enabled: Boolean,
+    perFile: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onOpen: (Boolean) -> Unit,
+) {
     Column(
         modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 30.dp),
@@ -166,13 +167,22 @@ private fun Welcome(enabled: Boolean, onOpen: (Boolean) -> Unit) {
                     lineHeight = 40.sp, letterSpacing = (-1).sp, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "Browse files and folders, compare compressed and original sizes, and export a JSON report.",
+                    "Inspect permissions, DEX files and native libraries. See what takes up space and export a report.",
                     modifier = Modifier.widthIn(max = 408.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyLarge,
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(28.dp))
+                Row(
+                    modifier = Modifier.padding(vertical = 10.dp)
+                        .toggleable(perFile, enabled = enabled, role = Role.Checkbox, onValueChange = onToggle)
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Checkbox(checked = perFile, onCheckedChange = null, enabled = enabled)
+                    Text("Estimate download size per file", style = MaterialTheme.typography.bodyMedium)
+                }
                 Button(
                     onClick = { onOpen(false) }, enabled = enabled,
                     modifier = Modifier.widthIn(min = 194.dp).heightIn(min = 52.dp),
@@ -196,6 +206,57 @@ private fun Welcome(enabled: Boolean, onOpen: (Boolean) -> Unit) {
             Spacer(Modifier.width(7.dp))
             Text("Your files stay on this device", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun ExportButton(compact: Boolean, enabled: Boolean, onExport: (ReportFormat) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Button(onClick = { expanded = true }, enabled = enabled) {
+            Mark(Glyph.Export, side = 18.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(if (compact) "Export" else "Export report")
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            for (format in ReportFormat.entries) {
+                DropdownMenuItem(
+                    text = { Text("$format report") },
+                    onClick = {
+                        expanded = false
+                        onExport(format)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProgressDialog(reading: Boolean, progress: AnalysisProgress?, onCancel: () -> Unit) {
+    val label = if (!reading) "Preparing report…" else when (progress?.stage) {
+        null, AnalysisStage.DIRECTORY -> "Reading archive…"
+        AnalysisStage.MANIFEST -> "Decoding manifest…"
+        AnalysisStage.DEX -> "Analyzing DEX ${progress.completed + 1} of ${progress.total}…"
+        AnalysisStage.ENTRIES -> "Recompressing file ${progress.completed + 1} of ${progress.total}…"
+        AnalysisStage.DOWNLOAD -> "Estimating download size…"
+    }
+    Dialog(onDismissRequest = { if (reading) onCancel() }) {
+        Surface(shape = RoundedCornerShape(24.dp)) {
+            Column(Modifier.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(label, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(20.dp))
+                if (progress != null && progress.total > 0) {
+                    LinearProgressIndicator(progress = { progress.completed.toFloat() / progress.total })
+                } else {
+                    LinearProgressIndicator()
+                }
+                if (reading) {
+                    Spacer(Modifier.height(12.dp))
+                    TextButton(onClick = onCancel) { Text("Cancel") }
+                }
+            }
         }
     }
 }

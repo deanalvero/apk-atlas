@@ -33,12 +33,12 @@ class ArchiveInspectionTest {
         )
         val rows = json.getValue("entries").jsonArray
         assertEquals(6, rows.size)
-        assertTrue(rows.all { "downloadSizeEstimateBytes" !in it.jsonObject })
-        assertTrue(rows.all { "compressionMethod" in it.jsonObject })
+        val keys = setOf("path", "isDirectory", "compressedBytes", "uncompressedBytes", "fileCount", "compressionMethod")
+        assertTrue(rows.all { it.jsonObject.keys == keys })
     }
 
     @Test
-    fun fullAnalysisRetainsItsExistingSchema() = runTest {
+    fun fullAnalysisIncludesTheCurrentSchema() = runTest {
         val report = ApkAtlas.analyze("full.apk", zip("AndroidManifest.xml"), AnalysisOptions(estimateDownloadSize = false))
         assertEquals(2, report.schemaVersion)
         val json = Json.parseToJsonElement(report.toJson()).jsonObject
@@ -86,7 +86,7 @@ class ArchiveInspectionTest {
     }
 }
 
-private fun zip(vararg names: String, zip64: Boolean = false, padding: Int = 0): ByteArray {
+internal fun zip(vararg names: String, zip64: Boolean = false, padding: Int = 0): ByteArray {
     val data = mutableListOf<Byte>()
     val central = mutableListOf<Byte>()
     fun MutableList<Byte>.number(n: Int, width: Int = 2) {
