@@ -77,7 +77,11 @@ internal class DexSymbols(
 
     private fun offset(at: Int) = bytes.u32(at).toInt()
 
-    private fun string(id: Int, literal: Boolean = false): String = strings.getOrPut(id) {
+    private fun string(id: Int): String = strings.getOrPut(id) { readString(id, null) }
+
+    internal fun literal(id: Int, limit: Int): String = readString(id, limit)
+
+    private fun readString(id: Int, limit: Int?): String {
         validSymbol(id in 0 until stats.strings)
         var pos = offset(offset(60) + id * 4)
         validSymbol(pos in maxOf(112, data) until bytes.size)
@@ -89,19 +93,20 @@ internal class DexSymbols(
         var shift = 0
         while (true) {
             val b = next()
-            validSymbol(shift <= 14)
+            validSymbol(shift < 28 || shift == 28 && b <= 7)
             count = count or ((b and 127) shl shift)
             if (b < 128) break
             shift += 7
         }
-        validSymbol(count in 0..16384 && (literal || count > 0) && count < bytes.size - pos)
-        budget.spend(chars = count)
+        validSymbol(count < bytes.size - pos && (limit != null || count in 1..16384))
+        val length = minOf(count, limit ?: count)
+        budget.spend(chars = length)
         fun tail(): Int {
             val b = next()
             validSymbol(b in 128..191)
             return b and 63
         }
-        CharArray(count) {
+        return CharArray(length) {
             val first = next()
             when (first) {
                 in 1..127 -> first
@@ -109,7 +114,7 @@ internal class DexSymbols(
                 in 224..239 -> ((first and 15) shl 12) or (tail() shl 6) or tail()
                 else -> throw InvalidApkException("Invalid DEX identifier encoding.")
             }.toChar()
-        }.concatToString().also { validSymbol(next() == 0) }
+        }.concatToString().also { if (length == count) validSymbol(next() == 0) }
     }
 
     private fun type(id: Int): String = types.getOrPut(id) {
@@ -160,7 +165,7 @@ internal class DexSymbols(
     fun resolve(pool: Pool, id: Int): String = when (pool) {
         Pool.TYPE -> type(id)
         Pool.STRING -> {
-            val value = string(id, literal = true)
+            val value = literal(id, 513)
             val preview = value.take(512).replace("\\", "\\\\").replace("\"", "\\\"")
                 .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
             "\"$preview\"" + if (value.length > 512) " …" else ""

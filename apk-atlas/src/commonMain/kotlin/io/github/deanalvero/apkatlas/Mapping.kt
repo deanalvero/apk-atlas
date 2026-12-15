@@ -107,6 +107,7 @@ suspend fun ApkReport.withMapping(fileName: String, bytes: ByteArray): ApkReport
     }
     return copy(
         dexClasses = restored,
+        security = security?.withNames(restored),
         dexPackages = restored.packageStats(),
         mapping = MappingSummary(fileName, mappings.size, matched, skipped),
     )

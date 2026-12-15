@@ -35,15 +35,15 @@ private fun InspectionHeader(title: String, back: String, onInspect: (DexAction)
 }
 
 @Composable
-internal fun UsagesPage(result: DexUsages, padding: PaddingValues, onInspect: (DexAction) -> Unit) {
+internal fun UsagesPage(result: DexUsages, padding: PaddingValues, onInspect: (DexAction) -> Unit, back: String = "Class") {
     Column(Modifier.fillMaxSize().padding(padding)) {
-        InspectionHeader("Usages", "Class", onInspect)
+        InspectionHeader("Usages", back, onInspect)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Panel(result.target.signature) {
                     Note(result.target.owner)
                     Detail("Matching instructions", result.sites.size)
-                    Note("Exact references across indexed DEX files. Open a caller to highlight the instruction. Exports include these results.")
+                    Note("Exact references across indexed DEX files. Open a caller to highlight the instruction.")
                     if (result.unindexedFiles > 0) Detail("Unindexed DEX files", result.unindexedFiles)
                     if (result.truncated) Note("Only the first matches are shown. The result limit was reached.")
                 }
@@ -59,7 +59,7 @@ internal fun UsagesPage(result: DexUsages, padding: PaddingValues, onInspect: (D
 }
 
 @Composable
-internal fun BytecodePage(inspection: InspectionState, padding: PaddingValues, onInspect: (DexAction) -> Unit) {
+internal fun BytecodePage(inspection: InspectionState, padding: PaddingValues, onInspect: (DexAction) -> Unit, back: String = "Class") {
     val code = checkNotNull(inspection.code)
     val all = code.instructions
     var query by rememberSaveable { mutableStateOf("") }
@@ -88,7 +88,7 @@ internal fun BytecodePage(inspection: InspectionState, padding: PaddingValues, o
         } else if (address == null && query.isNotEmpty()) list.scrollToItem(0)
     }
     Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
-        InspectionHeader("Bytecode", if (inspection.usages == null) "Class" else "Usages", onInspect)
+        InspectionHeader("Bytecode", if (inspection.usages == null) back else "Usages", onInspect)
         Text(
             "${code.target.owner.substringAfterLast('.')}.${code.target.signature}",
             style = MaterialTheme.typography.titleMedium,
@@ -98,7 +98,7 @@ internal fun BytecodePage(inspection: InspectionState, padding: PaddingValues, o
         Note("${code.target.dex}  ·  ${code.registers} registers  ·  ${code.inputWords} in  ·  ${code.outputWords} out")
         SearchField(query, "Search instructions or operands") { query = it }
         Spacer(Modifier.height(8.dp))
-        Note("Showing ${rows.size} of ${all.size}  ·  Offsets in code units  ·  Full listing included in export")
+        Note("Showing ${rows.size} of ${all.size}  ·  Offsets in code units")
         Spacer(Modifier.height(8.dp))
         LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (rows.isEmpty()) item { Note("No matching instructions") }

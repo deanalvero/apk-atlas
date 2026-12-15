@@ -11,7 +11,7 @@ class AnalysisTest {
         val bytes = zip(MANIFEST, "classes.dex", "classes2.dex", "classes10.dex", "res/raw/classes.dex",
             "classes1.dex", "lib/arm64-v8a/libapp.so", "assets/hello", "resources.arsc")
         val report = ApkAtlas.analyze("example.apk", bytes)
-        assertEquals(5, report.schemaVersion)
+        assertEquals(6, report.schemaVersion)
         assertEquals(DexTotals(3, 0, 0, 0, 0), report.dexTotals)
         assertEquals(listOf(MANIFEST, RESOURCE_TABLE, "classes.dex", "classes2.dex", "classes10.dex"), report.warnings.map { it.path })
         assertEquals("arm64-v8a", report.nativeLibraries.single().abi)

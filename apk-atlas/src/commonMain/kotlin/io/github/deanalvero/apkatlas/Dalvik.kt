@@ -75,8 +75,8 @@ internal class Dalvik(private val bytes: ByteArray, code: Int) {
         checkApk(size in 1..(bytes.size - start) / 2 && registers >= inputs, "Invalid DEX instruction block.")
     }
 
-    private fun unit(pc: Int) = bytes.u16(start + pc * 2)
-    private fun int(pc: Int) = bytes.u32(start + pc * 2).toInt()
+    internal fun unit(pc: Int) = bytes.u16(start + pc * 2)
+    internal fun int(pc: Int) = bytes.u32(start + pc * 2).toInt()
     private fun payloadWidth(pc: Int, tag: Int): Int {
         val left = size - pc
         checkApk(pc % 2 == 0 && left >= 2, "Truncated or misaligned DEX payload.")

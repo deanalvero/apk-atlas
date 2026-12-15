@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.deanalvero.apkatlas.AnalysisProgress
 import io.github.deanalvero.apkatlas.AnalysisStage
+import io.github.deanalvero.apkatlas.SecurityProgress
 
 private val Light = lightColorScheme(
     primary = Color(0xFF6141DB), onPrimary = Color.White,
@@ -87,13 +88,14 @@ fun App() {
                     key(archive) {
                         Analyzer(
                             archive, state, model::compare, model::clearComparison, model::inspect, model::preview,
+                            model::review, model::inspectReview,
                         )
                     }
                 }
                 state.preview?.let { PreviewDialog(it) { model.preview(null) } }
                 val operation = state.operation
                 if (operation != null && operation != Operation.Picking) {
-                    ProgressDialog(operation, state.progress, onCancel = model::cancel)
+                    ProgressDialog(operation, state.progress, state.reviewProgress, onCancel = model::cancel)
                 }
             }
         }
@@ -240,10 +242,16 @@ private fun ExportButton(compact: Boolean, enabled: Boolean, onExport: (ReportFo
 }
 
 @Composable
-private fun ProgressDialog(operation: Operation, progress: AnalysisProgress?, onCancel: () -> Unit) {
+private fun ProgressDialog(
+    operation: Operation,
+    progress: AnalysisProgress?,
+    review: SecurityProgress?,
+    onCancel: () -> Unit,
+) {
     val reading = operation != Operation.Exporting
     val label = when {
         !reading -> "Preparing report…"
+        operation == Operation.Reviewing -> "Reviewing security references…"
         operation == Operation.Mapping -> "Restoring DEX names…"
         operation == Operation.Previewing -> "Opening file preview…"
         operation == Operation.Inspecting -> "Inspecting bytecode…"
@@ -261,7 +269,11 @@ private fun ProgressDialog(operation: Operation, progress: AnalysisProgress?, on
             Column(Modifier.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(label, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(20.dp))
-                if (progress != null && progress.total > 0) {
+                if (review != null && review.total > 0) {
+                    Note(review.path.take(96))
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(progress = { review.completed.toFloat() / review.total })
+                } else if (progress != null && progress.total > 0) {
                     LinearProgressIndicator(progress = { progress.completed.toFloat() / progress.total })
                 } else {
                     LinearProgressIndicator()

@@ -1,0 +1,6 @@
+[
+  {"id": "fields.android.os.Build.VERSION", "description": "Review the referenced platform field.", "references": ["MASTG-BEST-0010"], "selector": {"type": "code", "kind": "FIELD_REFERENCE", "owner": "android.os.Build$VERSION", "members": ["SDK_INT"]}},
+  {"id": "fields.androidx.compose.ui.window.SecureFlagPolicy", "description": "Review the referenced platform field.", "references": ["MASTG-BEST-0018"], "selector": {"type": "code", "kind": "FIELD_REFERENCE", "owner": "androidx.compose.ui.window.SecureFlagPolicy", "members": ["SecureOn", "SecureOff", "Inherit"]}},
+  {"id": "fields.android.provider.MediaStore.Images.Media", "description": "Review the referenced platform field.", "references": ["MASTG-KNOW-0042"], "selector": {"type": "code", "kind": "FIELD_REFERENCE", "owner": "android.provider.MediaStore$Images$Media", "members": ["EXTERNAL_CONTENT_URI"]}},
+  {"id": "fields.android.security.keystore.KeyProperties", "description": "Review the referenced platform field.", "references": ["MASTG-KNOW-0043"], "selector": {"type": "code", "kind": "FIELD_REFERENCE", "owner": "android.security.keystore.KeyProperties", "members": ["PURPOSE_SIGN", "PURPOSE_VERIFY", "PURPOSE_ENCRYPT", "PURPOSE_DECRYPT"]}}
+]

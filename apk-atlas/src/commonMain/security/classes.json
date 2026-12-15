@@ -1,0 +1,16 @@
+[
+  {"id": "classes.javax.net.ssl.X509TrustManager", "description": "Type used in a DEX instruction.", "references": ["MASTG-TECH-0021"], "selector": {"type": "code", "kind": "CLASS_REFERENCE", "owner": "javax.net.ssl.X509TrustManager"}},
+  {"id": "classes.javax.net.ssl.HostnameVerifier", "description": "Type used in a DEX instruction.", "references": ["MASTG-TECH-0021"], "selector": {"type": "code", "kind": "CLASS_REFERENCE", "owner": "javax.net.ssl.HostnameVerifier"}},
+  {"id": "classes.java.security.KeyStore", "description": "Type used in a DEX instruction.", "references": ["MASTG-TECH-0021"], "selector": {"type": "code", "kind": "CLASS_REFERENCE", "owner": "java.security.KeyStore"}},
+  {"id": "classes.java.security.Signature", "description": "Type used in a DEX instruction.", "references": ["MASTG-TECH-0021"], "selector": {"type": "code", "kind": "CLASS_REFERENCE", "owner": "java.security.Signature"}},
+  {"id": "classes.java.security.MessageDigest", "description": "Type used in a DEX instruction.", "references": ["MASTG-TECH-0021"], "selector": {"type": "code", "kind": "CLASS_REFERENCE", "owner": "java.security.MessageDigest"}},
+  {"id": "classes.javax.crypto.Cipher", "description": "Type used in a DEX instruction.", "references": ["MASTG-TECH-0021"], "selector": {"type": "code", "kind": "CLASS_REFERENCE", "owner": "javax.crypto.Cipher"}},
+  {"id": "classes.android.content.SharedPreferences", "description": "Type used in a DEX instruction.", "references": ["MASTG-TECH-0021"], "selector": {"type": "code", "kind": "CLASS_REFERENCE", "owner": "android.content.SharedPreferences"}},
+  {"id": "classes.android.webkit.WebView", "description": "Type used in a DEX instruction.", "references": ["MASTG-TECH-0021"], "selector": {"type": "code", "kind": "CLASS_REFERENCE", "owner": "android.webkit.WebView"}},
+  {"id": "classes.android.security.KeyChain", "description": "Type used in a DEX instruction.", "references": ["MASTG-TECH-0021"], "selector": {"type": "code", "kind": "CLASS_REFERENCE", "owner": "android.security.KeyChain"}},
+  {"id": "classes.android.os.Bundle", "description": "General platform type reference.", "references": ["MASTG-KNOW-0021"], "selector": {"type": "code", "kind": "CLASS_REFERENCE", "owner": "android.os.Bundle"}, "broad": true},
+  {"id": "classes.android.os.Parcelable", "description": "General platform type reference.", "references": ["MASTG-KNOW-0021"], "selector": {"type": "code", "kind": "CLASS_REFERENCE", "owner": "android.os.Parcelable"}, "broad": true},
+  {"id": "classes.java.io.File", "description": "General platform type reference.", "references": ["MASTG-KNOW-0021"], "selector": {"type": "code", "kind": "CLASS_REFERENCE", "owner": "java.io.File"}, "broad": true},
+  {"id": "classes.android.content.Intent", "description": "General platform type reference.", "references": ["MASTG-KNOW-0021"], "selector": {"type": "code", "kind": "CLASS_REFERENCE", "owner": "android.content.Intent"}, "broad": true},
+  {"id": "classes.*", "description": "Native declaration only. The implementation is outside DEX.", "references": ["MASTG-KNOW-0033"], "selector": {"type": "code", "kind": "NATIVE_DECLARATION", "owner": "*"}}
+]

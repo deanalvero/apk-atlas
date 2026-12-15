@@ -1,0 +1,3 @@
+[
+  {"id": "annotations.android.webkit.JavascriptInterface", "description": "Review the method exposed to web content.", "references": ["MASTG-BEST-0035"], "selector": {"type": "code", "kind": "ANNOTATION", "owner": "android.webkit.JavascriptInterface"}}
+]

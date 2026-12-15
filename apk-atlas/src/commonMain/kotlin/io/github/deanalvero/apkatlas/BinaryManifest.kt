@@ -11,7 +11,12 @@ internal fun String.escapedXml(): String = replace("&", "&amp;").replace("<", "&
 
 private fun valid(condition: Boolean) = checkApk(condition, "Invalid binary Android XML.")
 
-internal class BinaryManifest(private val data: ByteArray) {
+internal data class XmlAttribute(val name: String, val value: String, val android: Boolean)
+
+internal class BinaryManifest(
+    private val data: ByteArray,
+    private val onElement: ((String, List<XmlAttribute>) -> Unit)? = null,
+) {
     private val xml = StringBuilder()
     private var info: ManifestBuilder? = null
     private val elements = mutableListOf<String>()
@@ -71,15 +76,18 @@ internal class BinaryManifest(private val data: ByteArray) {
         val count = data.u16(at + 12)
         valid(start >= at + 20 && stride >= 20 && start + stride.toLong() * count <= end)
         val attributes = mutableMapOf<String, String>()
+        val inspected = onElement?.let { mutableListOf<XmlAttribute>() }
         repeat(count) { i ->
             val pos = start + i * stride
             val ns = index(pos).takeUnless { it == NONE }?.let(::string)
             val key = string(index(pos + 4))
             val text = value(pos)
             attribute(name(ns, key), text)
+            if (ns == ANDROID || ns == null) inspected?.add(XmlAttribute(key, text, ns == ANDROID))
             if (ns == ANDROID || (ns == null && key == "package")) attributes[key] = text
         }
         xml.append(">\n")
+        if (inspected != null) onElement.invoke(tag, inspected)
         info?.open(tag, elements.lastOrNull(), attributes)
         elements += tag
     }

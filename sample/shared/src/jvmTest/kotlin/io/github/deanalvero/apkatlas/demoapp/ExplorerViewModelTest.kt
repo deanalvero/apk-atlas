@@ -162,4 +162,51 @@ class ExplorerViewModelTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun reviewCachesNamesExportsAndKeepsDexNavigationIndependent() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val file = LocalApk(File("src/jvmTest/resources/security/review.apk"))
+        val mapping = Files.createTempFile("review-mapping", ".txt").toFile()
+        try {
+            val dialogs = Dialogs().apply { selection = file }
+            val model = ExplorerViewModel(dialogs)
+            suspend fun idle(): ExplorerState {
+                runCurrent()
+                return model.state.first { it.operation == null }
+            }
+            model.open(sample = false, perFile = false)
+            assertNull(idle().security)
+            model.review(false)
+            val result = checkNotNull(idle().security)
+            val row = result.findings.single { it.api.endsWith(".putString") }
+            model.inspectReview(DexAction.Open(checkNotNull(row.caller), row.offsets[1]))
+            val inspected = idle()
+            assertEquals(15, inspected.reviewInspection.offset)
+            assertNull(inspected.inspection.code)
+            model.inspectReview(DexAction.Back)
+            assertNull(idle().reviewInspection.code)
+            mapping.writeText("app.Review -> example.ReviewSample:")
+            dialogs.selection = LocalApk(mapping)
+            model.inspect(DexAction.LoadMapping)
+            assertSame(result, idle().security)
+            for (format in ReportFormat.entries) {
+                model.export(format)
+                idle()
+                val text = checkNotNull(dialogs.saved).second.decodeToString()
+                assertTrue(text.contains("app.Review") && text.contains(".putString"))
+            }
+            model.inspect(DexAction.ClearMapping)
+            assertNull(idle().mappedReport)
+            dialogs.selection = summit
+            model.compare(sample = false)
+            assertSame(result, idle().security)
+            model.open(sample = false, perFile = false)
+            assertNull(idle().security)
+            assertTrue(!model.state.value.attemptedReview)
+        } finally {
+            mapping.delete()
+            Dispatchers.resetMain()
+        }
+    }
 }

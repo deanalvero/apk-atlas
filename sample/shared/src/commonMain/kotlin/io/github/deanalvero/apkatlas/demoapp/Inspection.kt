@@ -198,11 +198,12 @@ private fun modifiers(flags: Int?): String = if (flags == null) "Referenced only
 }.joinToString(" ").ifEmpty { "package-private" }
 
 @Composable
-private fun ClassDetails(
+internal fun ClassDetails(
     cls: DexClass,
     padding: PaddingValues,
     initialQuery: String,
     onInspect: (DexAction) -> Unit,
+    backLabel: String = "Classes",
     back: () -> Unit,
 ) {
     var query by rememberSaveable {
@@ -232,7 +233,7 @@ private fun ClassDetails(
         }
     }
     Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
-        TextButton(onClick = back) { Mark(Glyph.Back, side = 16.dp); Text("  Classes") }
+        TextButton(onClick = back) { Mark(Glyph.Back, side = 16.dp); Text("  $backLabel") }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Panel(cls.displayName) {

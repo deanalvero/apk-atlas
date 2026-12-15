@@ -22,7 +22,7 @@ import io.github.deanalvero.apkatlas.ApkReport
 import io.github.deanalvero.apkatlas.ManifestInfo
 import kotlin.math.roundToInt
 
-private enum class Page { Overview, Files, Manifest, Permissions, DEX, Native, Resources, Signing, Compare }
+private enum class Page { Overview, Files, Manifest, Permissions, DEX, Native, Resources, Signing, Security, Compare }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -33,12 +33,13 @@ internal fun Analyzer(
     clearComparison: () -> Unit,
     onInspect: (DexAction) -> Unit,
     onPreview: (String) -> Unit,
+    onReview: (Boolean) -> Unit,
+    onReviewInspect: (DexAction) -> Unit,
 ) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
     val tabs = rememberSaveableStateHolder()
     BoxWithConstraints(Modifier.widthIn(max = 1120.dp).fillMaxSize()) {
         val compact = maxWidth < 750.dp
-        val scrollTabs = maxWidth < 1040.dp
         val inset = if (compact) 12.dp else 32.dp
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.padding(horizontal = inset, vertical = if (compact) 12.dp else 22.dp)) {
@@ -53,11 +54,7 @@ internal fun Analyzer(
                     )
                 }
             }
-            if (scrollTabs) {
-                PrimaryScrollableTabRow(selectedTabIndex = selected, edgePadding = 4.dp, tabs = labels)
-            } else {
-                PrimaryTabRow(selectedTabIndex = selected, tabs = labels)
-            }
+            PrimaryScrollableTabRow(selectedTabIndex = selected, edgePadding = 4.dp, tabs = labels)
             val page = Page.entries[selected]
             tabs.SaveableStateProvider(page.name) {
                 val padding = PaddingValues(horizontal = inset, vertical = if (compact) 14.dp else 22.dp)
@@ -68,6 +65,9 @@ internal fun Analyzer(
                     Page.Permissions -> PermissionsPage(index.report, padding)
                     Page.DEX -> DexPage(index, state.mappedReport ?: index.report, padding, state.inspection, onInspect)
                     Page.Resources -> ResourcesPage(index, padding)
+                    Page.Security -> SecurityPage(
+                        state, state.mappedReport ?: index.report, padding, onReview, onReviewInspect, onPreview,
+                    )
                     Page.Signing -> SigningPage(index.report.signing, padding)
                     Page.Compare -> ComparePage(state.comparison, padding, onCompare, clearComparison)
                     Page.Native -> NativePage(index, padding)

@@ -15,6 +15,10 @@ import io.github.deanalvero.apkatlas.DexUsages
 import io.github.deanalvero.apkatlas.FilePreview
 import io.github.deanalvero.apkatlas.InvalidApkException
 import io.github.deanalvero.apkatlas.MAX_MAPPING_BYTES
+import io.github.deanalvero.apkatlas.SecurityOptions
+import io.github.deanalvero.apkatlas.SecurityProgress
+import io.github.deanalvero.apkatlas.SecurityReport
+import io.github.deanalvero.apkatlas.analyzeSecurity
 import io.github.deanalvero.apkatlas.compare
 import io.github.deanalvero.apkatlas.disassemble
 import io.github.deanalvero.apkatlas.findUsages
@@ -30,7 +34,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal enum class Operation { Picking, Reading, Inspecting, Mapping, Previewing, Exporting }
+internal enum class Operation { Picking, Reading, Inspecting, Mapping, Previewing, Reviewing, Exporting }
 
 internal sealed interface DexAction {
     data class Open(val target: DexTarget, val offset: Int? = null) : DexAction
@@ -50,6 +54,11 @@ internal data class InspectionState(
 
 internal data class ExplorerState(
     val inspection: InspectionState = InspectionState(),
+    val reviewInspection: InspectionState = InspectionState(),
+    val security: SecurityReport? = null,
+    val reviewProgress: SecurityProgress? = null,
+    val attemptedReview: Boolean = false,
+    val broadReferences: Boolean = false,
     val archive: ArchiveIndex? = null,
     val mappedReport: ApkReport? = null,
     val preview: FilePreview? = null,
@@ -113,6 +122,20 @@ internal class ExplorerViewModel(private val dialogs: FileDialogs) : ViewModel()
         }
     }
 
+    fun review(broad: Boolean) = runOperation(Operation.Reviewing) {
+        val snapshot = state.value
+        val report = snapshot.archive?.report ?: return@runOperation
+        mutableState.update { it.copy(attemptedReview = true) }
+        val options = SecurityOptions(includeBroadReferences = broad) { progress ->
+            mutableState.update { it.copy(reviewProgress = progress) }
+        }
+        val result = readBaseline { size, source -> report.analyzeSecurity(size, options, source) }
+        val mapped = snapshot.mappedReport?.let { current ->
+            withContext(Dispatchers.Default) { current.copy(security = result.withNames(current.dexClasses)) }
+        }
+        mutableState.update { it.copy(security = result, mappedReport = mapped, broadReferences = broad) }
+    }
+
     private fun loadMapping() = runOperation(Operation.Picking) {
         val report = state.value.archive?.report ?: return@runOperation
         val file = dialogs.openFile(ImportKind.MAPPING) ?: return@runOperation
@@ -124,24 +147,34 @@ internal class ExplorerViewModel(private val dialogs: FileDialogs) : ViewModel()
                 }
                 source.read(0, size.toInt())
             }
-            report.withMapping(file.name, bytes)
+            report.copy(security = state.value.security).withMapping(file.name, bytes)
         }
         mutableState.update { it.copy(mappedReport = mapped) }
     }
 
-    fun inspect(action: DexAction) {
+    fun inspect(action: DexAction) = inspectMember(action, reviewing = false)
+
+    fun inspectReview(action: DexAction) = inspectMember(action, reviewing = true)
+
+    private fun inspectMember(action: DexAction, reviewing: Boolean) {
+        fun update(change: (InspectionState) -> InspectionState) {
+            mutableState.update {
+                if (reviewing) it.copy(reviewInspection = change(it.reviewInspection))
+                else it.copy(inspection = change(it.inspection))
+            }
+        }
         val report = state.value.archive?.report ?: return
         when (action) {
-            DexAction.Back -> mutableState.update { it.copy(inspection = it.inspection.back()) }
+            DexAction.Back -> update { it.back() }
             DexAction.LoadMapping -> loadMapping()
             DexAction.ClearMapping -> mutableState.update { it.copy(mappedReport = null) }
             is DexAction.Open -> runOperation(Operation.Inspecting) {
                 val code = readBaseline { size, source -> report.disassemble(action.target, size, source) }
-                mutableState.update { it.copy(inspection = it.inspection.copy(code = code, offset = action.offset)) }
+                update { it.copy(code = code, offset = action.offset) }
             }
             is DexAction.Find -> runOperation(Operation.Inspecting) {
                 val usages = readBaseline { size, source -> report.findUsages(action.target, size, source) }
-                mutableState.update { it.copy(inspection = InspectionState(usages = usages)) }
+                update { InspectionState(usages = usages) }
             }
         }
     }
@@ -150,6 +183,7 @@ internal class ExplorerViewModel(private val dialogs: FileDialogs) : ViewModel()
         val snapshot = state.value
         val report = (snapshot.mappedReport ?: snapshot.archive?.report)?.copy(
             comparison = snapshot.comparison,
+            security = snapshot.mappedReport?.security ?: snapshot.security,
             bytecode = snapshot.inspection.code,
             usages = snapshot.inspection.usages,
         ) ?: return@runOperation
@@ -195,7 +229,7 @@ internal class ExplorerViewModel(private val dialogs: FileDialogs) : ViewModel()
                 mutableState.update { it.copy(message = message) }
             } finally {
                 operation = null
-                mutableState.update { it.copy(operation = null, progress = null) }
+                mutableState.update { it.copy(operation = null, progress = null, reviewProgress = null) }
             }
         }
     }

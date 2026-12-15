@@ -51,6 +51,7 @@ data class ApkReport(
     val usages: DexUsages? = null,
     val signing: SigningInfo? = null,
     val mapping: MappingSummary? = null,
+    val security: SecurityReport? = null,
 ) {
     fun toJson(): String = if (schemaVersion == 1) Json.encodeToString(this) else reportJson.encodeToString(this)
 }
@@ -137,7 +138,7 @@ object ApkAtlas {
             val estimates = EntryEstimates(zip, notify)
             estimates.calculate(payloads, tree::recordEstimate)?.let(warnings::add)
         }
-        val archive = tree.report(fileName, size, schemaVersion = 5)
+        val archive = tree.report(fileName, size, schemaVersion = 6)
         val signing = section("APK Signing Block") {
             inspectSigning(archive.entries, payloads.first().limit, source)
         }

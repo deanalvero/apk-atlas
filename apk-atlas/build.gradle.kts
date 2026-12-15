@@ -7,6 +7,29 @@ plugins {
     alias(libs.plugins.kotlinSerialization)
 }
 
+val generateSecurityRegistry = tasks.register("generateSecurityRegistry") {
+    val source = layout.projectDirectory.dir("src/commonMain/security")
+    val target = layout.buildDirectory.dir("generated/security/commonMain")
+    inputs.dir(source).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(target)
+    doLast {
+        val output = target.get().file("SecurityModules.kt").asFile
+        output.parentFile.mkdirs()
+        val modules = source.asFile.listFiles().orEmpty().filter { it.extension == "json" }.sortedBy { it.name }
+        require(modules.isNotEmpty())
+        output.bufferedWriter().use { writer ->
+            writer.appendLine("package io.github.deanalvero.apkatlas")
+            writer.appendLine("internal val bundledSecurityModules = mapOf(")
+            for (module in modules) {
+                val json = module.readText().replace("$", "${'$'}{'$'}")
+                require("\"\"\"" !in json && json.toByteArray().size < 60_000)
+                writer.appendLine("    \"${module.nameWithoutExtension}\" to \"\"\"$json\"\"\",")
+            }
+            writer.appendLine(")")
+        }
+    }
+}
+
 kotlin {
 
     // Target declarations - add or remove as needed below. These define
@@ -72,6 +95,7 @@ kotlin {
     // See: https://kotlinlang.org/docs/multiplatform-hierarchy.html
     sourceSets {
         commonMain {
+            kotlin.srcDir(generateSecurityRegistry)
             dependencies {
                 implementation(libs.kotlin.stdlib)
                 implementation(libs.kotlinx.serialization.json)

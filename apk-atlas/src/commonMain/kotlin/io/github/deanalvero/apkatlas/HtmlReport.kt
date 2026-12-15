@@ -45,6 +45,34 @@ fun ApkReport.toHtml(): String = buildString {
         append("<h2>Incomplete analysis</h2>")
         table("Section", "Reason") { warnings.forEach { row(it.path, it.message) } }
     }
+    security?.let { review ->
+        val coverage = review.coverage
+        append("<h2>Security review</h2>")
+        append("<p>Static references for manual review. These do not establish execution or a security issue. ")
+        append("Native declarations only. Native implementations were not analyzed.</p>")
+        table("Registry", "Rules", "DEX files", "Methods", "XML files", "Resource values", "Coverage") {
+            row(review.registryVersion, review.enabledRules,
+                "${coverage.dexFilesAnalyzed} / ${coverage.dexFilesFound}", coverage.methodsAnalyzed,
+                "${coverage.xmlFilesAnalyzed} / ${coverage.xmlFilesFound}", coverage.resourceValuesAnalyzed,
+                if (coverage.complete) "Configured review complete" else "Partial · ${coverage.skippedFiles} files incomplete")
+        }
+        if (review.truncated) append("<p>Results truncated.</p>")
+        if (review.warnings.isNotEmpty()) {
+            table("Section", "Review warning") { review.warnings.forEach { row(it.path, it.message) } }
+        }
+        if (review.findings.isEmpty()) append("<p>No matching references found in the analyzed files.</p>")
+        else table("API or setting", "Evidence", "File", "Class or method", "Original name", "Occurrences",
+            "DEX offsets", "Details", "Rule", "References") {
+            for (finding in review.findings) {
+                val raw = listOfNotNull(finding.owner, finding.caller?.signature).joinToString(".")
+                val original = listOfNotNull(finding.originalOwner, finding.originalSignature).joinToString(".")
+                val detail = listOfNotNull(finding.detail, finding.target?.signature, finding.description)
+                row(finding.api, finding.evidence, finding.path, raw, original, finding.occurrences,
+                    finding.offsets.joinToString { it.address() }, detail.joinToString(" · "), finding.ruleId,
+                    finding.references.joinToString())
+            }
+        }
+    }
     comparison?.let { diff ->
         append("<h2>Comparison with ").append(diff.candidate.escapedXml()).append("</h2>")
         append("<p>Changes are relative to ").append(diff.baseline.escapedXml()).append(". File sizes are packed bytes.</p>")
