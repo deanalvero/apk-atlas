@@ -21,8 +21,10 @@ internal interface ApkFile {
 internal suspend fun ApkFile.analyzeApk(options: AnalysisOptions = AnalysisOptions()): ApkReport =
     withApk { size, source -> ApkAtlas.analyze(name, size, options, source) }
 
+internal enum class ImportKind { APK, MAPPING }
+
 internal interface FileDialogs {
-    suspend fun openApk(): ApkFile?
+    suspend fun openFile(kind: ImportKind): ApkFile?
 
     suspend fun saveReport(name: String, format: ReportFormat, bytes: ByteArray): Boolean
 }

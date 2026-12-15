@@ -100,7 +100,8 @@ internal class ZipDirectory(private val size: Long, private val source: ApkSourc
             checkApk(offset <= directory.start - 30 && packed <= directory.start - offset - 30 - nameLength)
             val path = data.decodeToString(nameStart, extra)
             checkApk('\uFFFD' !in path, "An entry name is not valid UTF-8.")
-            if (path == MANIFEST || path == RESOURCE_TABLE || path.matches(dexName) || (includeFiles && !path.endsWith('/'))) {
+            if (path == MANIFEST || path == RESOURCE_TABLE || path.matches(dexName) ||
+                (includeFiles && !path.endsWith('/')) || path.isNativeLibrary()) {
                 payloads += Payload(path, offset, packed, original, method, data.u32(pos + 16), directory.start)
             }
             accept(path, packed, original, method, data.u32(pos + 16))
@@ -112,7 +113,7 @@ internal class ZipDirectory(private val size: Long, private val source: ApkSourc
         return payloads
     }
 
-    private suspend fun payloadStart(file: Payload): Long {
+    suspend fun payloadStart(file: Payload): Long {
         val nameSize = file.path.encodeToByteArray().size
         val local = read(file.offset, 30 + nameSize)
         checkApk(local.u32(0) == 0x04034b50L && local.u16(6) and 1 == 0 &&
@@ -121,6 +122,12 @@ internal class ZipDirectory(private val size: Long, private val source: ApkSourc
         val start = file.offset + local.size + local.u16(28)
         checkApk(start <= file.limit - file.packed, "Entry overlaps the ZIP directory.")
         return start
+    }
+
+    suspend fun storedRange(file: Payload, start: Long, offset: Long, length: Int): ByteArray {
+        checkApk(file.method == 0 && file.original == file.packed && offset >= 0 && offset <= file.original - length,
+            "Invalid stored entry range.")
+        return read(start + offset, length)
     }
 
     suspend fun contents(file: Payload): ByteArray {

@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.deanalvero.apkatlas.*
@@ -67,6 +68,7 @@ internal fun InspectionRow(title: String, detail: String, onClick: () -> Unit) {
 @Composable
 internal fun DexPage(
     index: ArchiveIndex,
+    report: ApkReport,
     padding: PaddingValues,
     inspection: InspectionState,
     onInspect: (DexAction) -> Unit,
@@ -78,20 +80,24 @@ internal fun DexPage(
             UsagesPage(inspection.usages, padding, onInspect)
         }
         else -> holder.SaveableStateProvider("browser") {
-            DexBrowser(index, padding, onInspect)
+            DexBrowser(index, report, padding, onInspect)
         }
     }
 }
 
 @Composable
-private fun DexBrowser(index: ArchiveIndex, padding: PaddingValues, onInspect: (DexAction) -> Unit) {
-    val report = index.report
+private fun DexBrowser(
+    index: ArchiveIndex,
+    report: ApkReport,
+    padding: PaddingValues,
+    onInspect: (DexAction) -> Unit,
+) {
     var browse by rememberSaveable { mutableStateOf(false) }
     var dex by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var references by rememberSaveable { mutableStateOf(false) }
-    var pkg by rememberSaveable { mutableStateOf<String?>(null) }
-    var selected by rememberSaveable { mutableStateOf<Int?>(null) }
+    var pkg by rememberSaveable(report.mapping) { mutableStateOf<String?>(null) }
+    var selected by rememberSaveable(report.mapping) { mutableStateOf<Int?>(null) }
     val current = selected?.let { report.dexClasses.getOrNull(it) }
     if (current != null) {
         ClassDetails(current, padding, query, onInspect) { selected = null }
@@ -103,7 +109,7 @@ private fun DexBrowser(index: ArchiveIndex, padding: PaddingValues, onInspect: (
             FilterChip(browse, onClick = { browse = true }, label = { Text("Packages & classes") })
         }
         if (!browse) {
-            DexSummaryList(report)
+            DexSummaryList(report, onInspect)
             return@Column
         }
         if (report.dexClasses.isEmpty()) {
@@ -121,7 +127,7 @@ private fun DexBrowser(index: ArchiveIndex, padding: PaddingValues, onInspect: (
                 Text("  ${pkg.orEmpty().ifEmpty { "(default)" }}")
             }
         }
-        val result by produceState<DexResults?>(null, index, query, dex, references, pkg) {
+        val result by produceState<DexResults?>(null, report.dexClasses, query, dex, references, pkg) {
             val filter = DexFilter(query.trim(), dex, references, pkg)
             value = null
             if (filter.text.isNotEmpty()) delay(160)
@@ -142,12 +148,21 @@ private fun DexBrowser(index: ArchiveIndex, padding: PaddingValues, onInspect: (
                 items(rows.classes, key = { it }) { position ->
                     val cls = report.dexClasses[position]
                     val status = if (cls.accessFlags == null) "Referenced only" else "${cls.definedMethods} defined methods"
-                    InspectionRow(cls.name, "${cls.dex}  ·  $status  ·  ${cls.fields.size} fields") { selected = position }
+                    val raw = if (cls.displayName == cls.name) "" else "${cls.name}  ·  "
+                    InspectionRow(cls.displayName, "$raw${cls.dex}  ·  $status  ·  ${cls.fields.size} fields") {
+                        selected = position
+                    }
                 }
             }
         }
     }
 }
+
+private fun DexMember.matchesName(text: String): Boolean =
+    signature.contains(text, true) || originalSignature?.contains(text, true) == true
+
+private fun DexClass.matchesName(text: String): Boolean =
+    name.contains(text, true) || originalName?.contains(text, true) == true
 
 internal class DexResults(val packages: List<DexPackage>, val classes: List<Int>)
 
@@ -159,14 +174,14 @@ internal data class DexFilter(val text: String, val dex: String?, val references
             if (dex != null && dex != cls.dex || pkg != null && pkg != cls.packageName) return@forEachIndexed
             if (!references && cls.accessFlags == null) return@forEachIndexed
             fun matches(member: DexMember) = (references || member.accessFlags != null) &&
-                member.signature.contains(text, ignoreCase = true)
-            if (text.isEmpty() || cls.name.contains(text, true) || cls.methods.any(::matches) || cls.fields.any(::matches)) {
+                member.matchesName(text)
+            if (text.isEmpty() || cls.matchesName(text) || cls.methods.any(::matches) || cls.fields.any(::matches)) {
                 ids += i
             }
         }
         return if (text.isEmpty() && pkg == null) {
             DexResults(ids.map(classes::get).packageStats(), emptyList())
-        } else DexResults(emptyList(), ids.sortedBy { classes[it].name })
+        } else DexResults(emptyList(), ids.sortedBy { classes[it].displayName })
     }
 }
 
@@ -191,25 +206,48 @@ private fun ClassDetails(
     back: () -> Unit,
 ) {
     var query by rememberSaveable {
-        mutableStateOf(if (cls.name.contains(initialQuery, true)) "" else initialQuery)
+        mutableStateOf(if (cls.matchesName(initialQuery)) "" else initialQuery)
     }
-    val groups = remember(cls.dex, cls.name, query) {
+    var keep by remember(cls) { mutableStateOf<String?>(null) }
+    keep?.let { rule ->
+        AlertDialog(
+            onDismissRequest = { keep = null },
+            title = { Text("R8 keep rule") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Note("Select the rule to copy it. Check that the names match the source build.")
+                    SelectionContainer {
+                        Text(rule, fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.horizontalScroll(rememberScrollState()))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { keep = null }) { Text("Done") } },
+        )
+    }
+    val groups = remember(cls, query) {
         val text = query.trim()
         listOf(true to cls.methods, false to cls.fields).map { (method, members) ->
-            method to members.filter { it.signature.contains(text, true) }
+            method to members.filter { it.matchesName(text) }
         }
     }
     Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
         TextButton(onClick = back) { Mark(Glyph.Back, side = 16.dp); Text("  Classes") }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Panel(cls.name) {
+                Panel(cls.displayName) {
+                    if (cls.displayName != cls.name) Detail("DEX name", cls.name)
                     Note("${cls.dex}  ·  ${modifiers(cls.accessFlags)}")
                     cls.superClass?.let { Detail("Extends", it) }
                     if (cls.interfaces.isNotEmpty()) Detail("Implements", cls.interfaces.joinToString())
                     Detail("Instructions", cls.instructionBytes.sizeLabel())
                     Detail("Defined methods", cls.definedMethods)
                     Detail("Method references", cls.methods.size)
+                    if (cls.accessFlags != null) {
+                        TextButton(onClick = { keep = cls.keepRule() ?: "No valid rule for this name." }) {
+                            Text("Keep class and members")
+                        }
+                    }
                 }
             }
             item { SearchField(query, "Filter members") { query = it } }
@@ -219,7 +257,10 @@ private fun ClassDetails(
                 items(matches, key = { "$kind/${it.index}" }) { member ->
                     Surface(shape = MaterialTheme.shapes.medium) {
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                            SelectionContainer { Text(member.signature, style = MaterialTheme.typography.bodyMedium) }
+                            SelectionContainer {
+                                Text(member.originalSignature ?: member.signature, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            if (member.originalSignature != null) Note("DEX  ·  ${member.signature}")
                             Note(modifiers(member.accessFlags) + (member.dispatch?.let {
                                 "  ·  $it  ·  ${member.instructionBytes} instruction bytes"
                             } ?: ""))
@@ -229,6 +270,11 @@ private fun ClassDetails(
                                     FilledTonalButton(onClick = { onInspect(DexAction.Open(target)) }) {
                                         Text("View bytecode")
                                     }
+                                }
+                                if (member.accessFlags != null && !member.signature.startsWith("<clinit>")) {
+                                    TextButton(onClick = {
+                                        keep = cls.keepRule(member) ?: "No valid rule for this member."
+                                    }) { Text("Keep rule") }
                                 }
                                 TextButton(onClick = { onInspect(DexAction.Find(target)) }) {
                                     Text("Find usages")

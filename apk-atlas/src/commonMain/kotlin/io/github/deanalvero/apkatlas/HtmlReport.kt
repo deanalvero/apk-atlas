@@ -98,6 +98,23 @@ fun ApkReport.toHtml(): String = buildString {
         append("<details><summary>AndroidManifest.xml</summary><pre>")
         append(info.xml.escapedXml()).append("</pre></details>")
     }
+    signing?.let { info ->
+        append("<h2>Signing metadata</h2><p>Signature markers only. Cryptographic validity and trust were not checked.</p>")
+        table("JAR signature files", "APK signing block bytes") {
+            row(info.jarSignatureFiles.joinToString().ifEmpty { "None detected" }, info.blockBytes)
+        }
+        if (info.signers.isNotEmpty()) {
+            table("Scheme", "Min SDK", "Max SDK", "Leaf certificate SHA-256") {
+                info.signers.forEach { row(it.scheme, it.minimumSdk, it.maximumSdk, it.certificateSha256) }
+            }
+        }
+    }
+    mapping?.let { info ->
+        append("<h2>R8 / ProGuard mapping</h2>")
+        table("File", "Matched classes", "Matched members", "Skipped lines") {
+            row(info.fileName, info.matchedClasses, info.matchedMembers, info.skippedLines)
+        }
+    }
     usages?.let { result ->
         append("<h2>DEX usages</h2>")
         append("<p>").append(result.target.owner.escapedXml()).append(".")
@@ -141,13 +158,15 @@ fun ApkReport.toHtml(): String = buildString {
         append("</details><details><summary>DEX classes and members</summary>")
         append("<p>Referenced members have no definition in that DEX. Sizes count instruction bytes only.</p>")
         for (cls in dexClasses) {
-            append("<details><summary>").append(cls.name.escapedXml()).append(" · ").append(cls.dex.escapedXml())
+            append("<details><summary>").append(cls.displayName.escapedXml())
+            if (cls.displayName != cls.name) append(" (").append(cls.name.escapedXml()).append(")")
+            append(" · ").append(cls.dex.escapedXml())
             append(if (cls.accessFlags == null) " · referenced" else " · defined")
             append("</summary>")
             cls.superClass?.let { append("<p>Extends ").append(it.escapedXml()).append("</p>") }
-            table("Kind", "Signature", "Status", "Instruction bytes") {
-                cls.fields.forEach { row("Field", it.signature, if (it.accessFlags == null) "Referenced" else "Defined", null) }
-                cls.methods.forEach { row("Method", it.signature, it.dispatch ?: "Referenced", it.instructionBytes) }
+            table("Kind", "DEX signature", "Original signature", "Status", "Instruction bytes") {
+                cls.fields.forEach { row("Field", it.signature, it.originalSignature, if (it.accessFlags == null) "Referenced" else "Defined", null) }
+                cls.methods.forEach { row("Method", it.signature, it.originalSignature, it.dispatch ?: "Referenced", it.instructionBytes) }
             }
             append("</details>")
         }
@@ -163,9 +182,16 @@ fun ApkReport.toHtml(): String = buildString {
     append("<h2>Native libraries</h2>")
     if (nativeLibraries.isEmpty()) append("<p>No packaged native libraries.</p>")
     for ((abi, libraries) in nativeLibraries.groupBy { it.abi }) {
-        table(abi, "Packed", "Original") {
-            libraries.forEach { row(it.name, it.compressedBytes, it.uncompressedBytes) }
-            row("Total", libraries.sumOf { it.compressedBytes }, libraries.sumOf { it.uncompressedBytes })
+        table(abi, "Packed", "Original", "ELF", "LOAD segments", "Min alignment", "16 KiB ELF", "16 KiB ZIP") {
+            libraries.forEach { library ->
+                val elf = library.elf
+                val machine = elf?.let { "${it.machine}, ${it.bits}-bit" } ?: library.analysisError
+                val zip = elf?.zipAlignedFor16KiB?.toString() ?: if (elf != null) "Compressed" else null
+                row(library.name, library.compressedBytes, library.uncompressedBytes, machine,
+                    elf?.loadSegments, elf?.minimumAlignment, elf?.alignedFor16KiB, zip)
+            }
+            row("Total", libraries.sumOf { it.compressedBytes }, libraries.sumOf { it.uncompressedBytes },
+                null, null, null, null, null)
         }
     }
     append("<h2>Archive files</h2>")

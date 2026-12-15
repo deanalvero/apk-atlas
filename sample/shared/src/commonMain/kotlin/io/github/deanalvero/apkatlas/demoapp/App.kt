@@ -86,11 +86,11 @@ fun App() {
                 } else {
                     key(archive) {
                         Analyzer(
-                            archive, state.comparison, model::compare, model::clearComparison,
-                            state.inspection, model::inspect,
+                            archive, state, model::compare, model::clearComparison, model::inspect, model::preview,
                         )
                     }
                 }
+                state.preview?.let { PreviewDialog(it) { model.preview(null) } }
                 val operation = state.operation
                 if (operation != null && operation != Operation.Picking) {
                     ProgressDialog(operation, state.progress, onCancel = model::cancel)
@@ -244,6 +244,8 @@ private fun ProgressDialog(operation: Operation, progress: AnalysisProgress?, on
     val reading = operation != Operation.Exporting
     val label = when {
         !reading -> "Preparing report…"
+        operation == Operation.Mapping -> "Restoring DEX names…"
+        operation == Operation.Previewing -> "Opening file preview…"
         operation == Operation.Inspecting -> "Inspecting bytecode…"
         else -> when (progress?.stage) {
             null, AnalysisStage.DIRECTORY -> "Reading archive…"

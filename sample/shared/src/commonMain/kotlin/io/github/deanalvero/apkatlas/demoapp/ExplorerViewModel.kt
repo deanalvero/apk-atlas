@@ -7,15 +7,20 @@ import io.github.deanalvero.apkatlas.AnalysisOptions
 import io.github.deanalvero.apkatlas.AnalysisProgress
 import io.github.deanalvero.apkatlas.ApkAtlas
 import io.github.deanalvero.apkatlas.ApkComparison
+import io.github.deanalvero.apkatlas.ApkReport
 import io.github.deanalvero.apkatlas.ApkSource
 import io.github.deanalvero.apkatlas.DexBytecode
 import io.github.deanalvero.apkatlas.DexTarget
 import io.github.deanalvero.apkatlas.DexUsages
+import io.github.deanalvero.apkatlas.FilePreview
 import io.github.deanalvero.apkatlas.InvalidApkException
+import io.github.deanalvero.apkatlas.MAX_MAPPING_BYTES
 import io.github.deanalvero.apkatlas.compare
 import io.github.deanalvero.apkatlas.disassemble
 import io.github.deanalvero.apkatlas.findUsages
+import io.github.deanalvero.apkatlas.preview
 import io.github.deanalvero.apkatlas.toHtml
+import io.github.deanalvero.apkatlas.withMapping
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,11 +30,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal enum class Operation { Picking, Reading, Inspecting, Exporting }
+internal enum class Operation { Picking, Reading, Inspecting, Mapping, Previewing, Exporting }
 
 internal sealed interface DexAction {
     data class Open(val target: DexTarget, val offset: Int? = null) : DexAction
     data class Find(val target: DexTarget) : DexAction
+    data object LoadMapping : DexAction
+    data object ClearMapping : DexAction
     data object Back : DexAction
 }
 
@@ -44,6 +51,8 @@ internal data class InspectionState(
 internal data class ExplorerState(
     val inspection: InspectionState = InspectionState(),
     val archive: ArchiveIndex? = null,
+    val mappedReport: ApkReport? = null,
+    val preview: FilePreview? = null,
     val comparison: ApkComparison? = null,
     val operation: Operation? = null,
     val progress: AnalysisProgress? = null,
@@ -64,7 +73,7 @@ internal class ExplorerViewModel(private val dialogs: FileDialogs) : ViewModel()
 
     private fun analyze(sample: Boolean, perFile: Boolean, comparing: Boolean) = runOperation(Operation.Picking) {
         val baseline = if (comparing) state.value.archive?.report ?: return@runOperation else null
-        val file = if (sample) null else dialogs.openApk() ?: return@runOperation
+        val file = if (sample) null else dialogs.openFile(ImportKind.APK) ?: return@runOperation
         mutableState.update { it.copy(operation = Operation.Reading) }
         val options = AnalysisOptions(
             estimateEntryDownloadSizes = perFile,
@@ -79,44 +88,67 @@ internal class ExplorerViewModel(private val dialogs: FileDialogs) : ViewModel()
         } else {
             val index = withContext(Dispatchers.Default) { ArchiveIndex(report) }
             baselineFile = file
-            mutableState.update { it.copy(archive = index, comparison = null, inspection = InspectionState()) }
+            mutableState.update { ExplorerState(archive = index, operation = it.operation) }
         }
     }
 
-    fun inspect(action: DexAction) {
-        if (action == DexAction.Back) {
-            mutableState.update { it.copy(inspection = it.inspection.back()) }
+    private suspend fun <T : Any> readBaseline(block: ReadApk<T>): T = withContext(Dispatchers.Default) {
+        baselineFile?.withApk(block) ?: run {
+            val bytes = Res.readBytes("files/summit.apk")
+            block(bytes.size.toLong(), ApkSource { offset, length ->
+                bytes.copyOfRange(offset.toInt(), offset.toInt() + length)
+            })
+        }
+    }
+
+    fun preview(path: String?) {
+        if (path == null) {
+            mutableState.update { it.copy(preview = null) }
             return
         }
-        runOperation(Operation.Inspecting) {
-            val snapshot = state.value
-            val report = snapshot.archive?.report ?: return@runOperation
-            val file = baselineFile
-            val read: ReadApk<InspectionState> = { size, source ->
-                when (action) {
-                    is DexAction.Open -> snapshot.inspection.copy(
-                        code = report.disassemble(action.target, size, source),
-                        offset = action.offset,
-                    )
-                    is DexAction.Find -> InspectionState(usages = report.findUsages(action.target, size, source))
-                    DexAction.Back -> snapshot.inspection.back()
+        runOperation(Operation.Previewing) {
+            val report = state.value.archive?.report ?: return@runOperation
+            val result = readBaseline { size, source -> report.preview(path, size, source) }
+            mutableState.update { it.copy(preview = result) }
+        }
+    }
+
+    private fun loadMapping() = runOperation(Operation.Picking) {
+        val report = state.value.archive?.report ?: return@runOperation
+        val file = dialogs.openFile(ImportKind.MAPPING) ?: return@runOperation
+        mutableState.update { it.copy(operation = Operation.Mapping) }
+        val mapped = withContext(Dispatchers.Default) {
+            val bytes = file.withApk { size, source ->
+                if (size !in 1L..MAX_MAPPING_BYTES.toLong()) {
+                    throw InvalidApkException("Choose a mapping file of up to 32 MiB.")
                 }
+                source.read(0, size.toInt())
             }
-            val result = withContext(Dispatchers.Default) {
-                file?.withApk(read) ?: run {
-                    val bytes = Res.readBytes("files/summit.apk")
-                    read(bytes.size.toLong(), ApkSource { offset, length ->
-                        bytes.copyOfRange(offset.toInt(), offset.toInt() + length)
-                    })
-                }
+            report.withMapping(file.name, bytes)
+        }
+        mutableState.update { it.copy(mappedReport = mapped) }
+    }
+
+    fun inspect(action: DexAction) {
+        val report = state.value.archive?.report ?: return
+        when (action) {
+            DexAction.Back -> mutableState.update { it.copy(inspection = it.inspection.back()) }
+            DexAction.LoadMapping -> loadMapping()
+            DexAction.ClearMapping -> mutableState.update { it.copy(mappedReport = null) }
+            is DexAction.Open -> runOperation(Operation.Inspecting) {
+                val code = readBaseline { size, source -> report.disassemble(action.target, size, source) }
+                mutableState.update { it.copy(inspection = it.inspection.copy(code = code, offset = action.offset)) }
             }
-            mutableState.update { it.copy(inspection = result) }
+            is DexAction.Find -> runOperation(Operation.Inspecting) {
+                val usages = readBaseline { size, source -> report.findUsages(action.target, size, source) }
+                mutableState.update { it.copy(inspection = InspectionState(usages = usages)) }
+            }
         }
     }
 
     fun export(format: ReportFormat) = runOperation(Operation.Exporting) {
         val snapshot = state.value
-        val report = snapshot.archive?.report?.copy(
+        val report = (snapshot.mappedReport ?: snapshot.archive?.report)?.copy(
             comparison = snapshot.comparison,
             bytecode = snapshot.inspection.code,
             usages = snapshot.inspection.usages,
@@ -155,8 +187,11 @@ internal class ExplorerViewModel(private val dialogs: FileDialogs) : ViewModel()
             } catch (error: InvalidApkException) {
                 mutableState.update { it.copy(message = error.message) }
             } catch (_: Exception) {
-                val message = if (initial == Operation.Exporting) "Couldn’t save the report. Try another location."
-                else "Couldn’t read this APK. Check file access and try again."
+                val message = when {
+                    initial == Operation.Exporting -> "Couldn’t save the report. Try another location."
+                    state.value.operation == Operation.Mapping -> "Couldn’t load this mapping file."
+                    else -> "Couldn’t read this file. Check file access and try again."
+                }
                 mutableState.update { it.copy(message = message) }
             } finally {
                 operation = null

@@ -66,6 +66,8 @@ data class NativeLibrary(
     val name: String,
     val compressedBytes: Long,
     val uncompressedBytes: Long,
+    val elf: ElfInfo? = null,
+    val analysisError: String? = null,
 )
 
 @Serializable
@@ -97,10 +99,12 @@ internal fun List<ArchiveEntry>.breakdown(): List<SizeGroup> =
         SizeGroup(name, files.sumOf { it.compressedBytes }, files.sumOf { it.uncompressedBytes }, files.size)
     }.sortedByDescending { it.compressedBytes }
 
+internal fun String.isNativeLibrary(): Boolean =
+    startsWith("lib/") && endsWith(".so") && count { it == '/' } == 2
+
 internal fun List<ArchiveEntry>.libraries(): List<NativeLibrary> =
     mapNotNull { entry ->
-        if (entry.isDirectory || !entry.path.startsWith("lib/") || !entry.name.endsWith(".so")) return@mapNotNull null
+        if (entry.isDirectory || !entry.path.isNativeLibrary()) return@mapNotNull null
         val parts = entry.path.split('/')
-        if (parts.size != 3) return@mapNotNull null
         NativeLibrary(parts[1], entry.name, entry.compressedBytes, entry.uncompressedBytes)
     }.sortedWith(compareBy<NativeLibrary> { it.abi }.thenByDescending { it.compressedBytes })

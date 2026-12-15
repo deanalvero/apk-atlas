@@ -10,6 +10,7 @@ data class DexMember(
     val instructionBytes: Int = 0,
     val dispatch: String? = null,
     val index: Int = -1,
+    val originalSignature: String? = null,
 )
 
 @Serializable
@@ -21,8 +22,10 @@ data class DexClass(
     val interfaces: List<String>,
     val fields: List<DexMember>,
     val methods: List<DexMember>,
+    val originalName: String? = null,
 ) {
-    val packageName: String get() = name.substringBeforeLast('.', "")
+    val displayName: String get() = originalName ?: name
+    val packageName: String get() = displayName.substringBeforeLast('.', "")
     val definedMethods: Int get() = methods.count { it.accessFlags != null }
     val instructionBytes: Long get() = methods.sumOf { it.instructionBytes.toLong() }
 }

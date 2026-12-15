@@ -25,11 +25,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.deanalvero.apkatlas.ApkReport
 import io.github.deanalvero.apkatlas.ArchiveEntry
+import io.github.deanalvero.apkatlas.MAX_PREVIEW_BYTES
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun Explorer(index: ArchiveIndex) {
+internal fun Explorer(index: ArchiveIndex, onPreview: (String) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var expanded by rememberSaveable(
         stateSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() }),
@@ -90,7 +91,12 @@ internal fun Explorer(index: ArchiveIndex) {
             }
         }
     }
-    selection?.let { EntryDialog(it, onDismiss = { selection = null }) }
+    selection?.let { entry ->
+        EntryDialog(entry, onDismiss = { selection = null }, onPreview = {
+            selection = null
+            onPreview(entry.path)
+        })
+    }
 }
 
 @Composable
@@ -248,7 +254,7 @@ private fun SizeCell(text: String, compact: Boolean, header: Boolean = false) {
 }
 
 @Composable
-private fun EntryDialog(entry: ArchiveEntry, onDismiss: () -> Unit) {
+private fun EntryDialog(entry: ArchiveEntry, onDismiss: () -> Unit, onPreview: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (entry.isDirectory) "Folder details" else "File details") },
@@ -260,6 +266,10 @@ private fun EntryDialog(entry: ArchiveEntry, onDismiss: () -> Unit) {
                     Text("Compressed  ·  ${entry.compressedBytes} bytes")
                     Text("Original  ·  ${entry.uncompressedBytes} bytes")
                     entry.downloadSizeEstimateBytes?.let { Text("Estimated download  ·  $it bytes") }
+                    entry.crc32?.let { Text("CRC-32  ·  ${it.toUInt().toHexString()}") }
+                    if (!entry.isDirectory && entry.uncompressedBytes > MAX_PREVIEW_BYTES) {
+                        Note("Previews are available for files up to 4 MiB.")
+                    }
                     Text(when (val method = entry.compressionMethod) {
                         null -> "Files  ·  ${entry.fileCount}"
                         0 -> "Stored without compression"
@@ -267,6 +277,11 @@ private fun EntryDialog(entry: ArchiveEntry, onDismiss: () -> Unit) {
                         else -> "ZIP compression method $method"
                     })
                 }
+            }
+        },
+        dismissButton = {
+            if (!entry.isDirectory && entry.uncompressedBytes <= MAX_PREVIEW_BYTES) {
+                FilledTonalButton(onClick = onPreview) { Text("Preview") }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },

@@ -23,6 +23,7 @@ import platform.UIKit.UIDocumentPickerViewController
 import platform.UIKit.UIModalPresentationFullScreen
 import platform.UIKit.UIViewController
 import platform.UniformTypeIdentifiers.UTTypeData
+import platform.UniformTypeIdentifiers.UTTypePlainText
 import platform.darwin.NSObject
 import platform.posix.SEEK_END
 import platform.posix.SEEK_SET
@@ -69,8 +70,9 @@ private class IosDialogs(host: UIViewController) : FileDialogs {
         }
     }
 
-    override suspend fun openApk(): ApkFile? {
-        val picker = UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeData), asCopy = false)
+    override suspend fun openFile(kind: ImportKind): ApkFile? {
+        val type = if (kind == ImportKind.APK) UTTypeData else UTTypePlainText
+        val picker = UIDocumentPickerViewController(forOpeningContentTypes = listOf(type), asCopy = false)
         return present(picker)?.let(::IosApk)
     }
 

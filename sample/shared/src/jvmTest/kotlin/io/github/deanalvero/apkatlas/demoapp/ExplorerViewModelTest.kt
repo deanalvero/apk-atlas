@@ -29,7 +29,7 @@ class ExplorerViewModelTest {
         var fail = false
         var saved: Pair<String, ByteArray>? = null
 
-        override suspend fun openApk() = selection
+        override suspend fun openFile(kind: ImportKind) = selection
 
         override suspend fun saveReport(name: String, format: ReportFormat, bytes: ByteArray): Boolean {
             if (fail) error("Write failed")
@@ -119,5 +119,47 @@ class ExplorerViewModelTest {
             summit.withApk { size, source -> source.read(size - 1, 2) }
         }
         assertEquals("summit.apk", summit.analyzeApk().fileName)
+    }
+
+    @Test
+    fun mappingsAndPreviewsFollowTheSelectedApk() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val mapping = Files.createTempFile("mapping", ".txt").toFile()
+        try {
+            val dialogs = Dialogs().apply { selection = summit }
+            val model = ExplorerViewModel(dialogs)
+            suspend fun idle(): ExplorerState {
+                runCurrent()
+                return model.state.first { it.operation == null }
+            }
+            model.open(sample = false, perFile = false)
+            val baseline = checkNotNull(idle().archive)
+            model.preview("assets/about.txt")
+            assertTrue(idle().preview?.text.orEmpty().contains("Summit"))
+            model.preview(null)
+            assertNull(idle().preview)
+            mapping.writeText("demo.Hike -> io.github.deanalvero.apkatlas.fixture.Trail:")
+            dialogs.selection = LocalApk(mapping)
+            model.inspect(DexAction.LoadMapping)
+            val mapped = checkNotNull(idle().mappedReport)
+            assertSame(baseline, model.state.value.archive)
+            dialogs.selection = null
+            model.inspect(DexAction.LoadMapping)
+            assertSame(mapped, idle().mappedReport)
+            model.export(ReportFormat.HTML)
+            idle()
+            assertTrue(checkNotNull(dialogs.saved).second.decodeToString().contains("demo.Hike"))
+            model.inspect(DexAction.ClearMapping)
+            assertNull(idle().mappedReport)
+            dialogs.selection = LocalApk(mapping)
+            model.inspect(DexAction.LoadMapping)
+            idle()
+            dialogs.selection = summit
+            model.open(sample = false, perFile = false)
+            assertNull(idle().mappedReport)
+        } finally {
+            mapping.delete()
+            Dispatchers.resetMain()
+        }
     }
 }

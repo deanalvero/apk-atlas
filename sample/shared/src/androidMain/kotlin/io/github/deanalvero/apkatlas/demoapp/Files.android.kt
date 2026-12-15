@@ -62,12 +62,14 @@ private class AndroidDialogs(private val context: Context) : ViewModel(), FileDi
         }
     }
 
-    override suspend fun openApk(): ApkFile? {
-        val uri = select(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { type = "*/*" }) ?: return null
+    override suspend fun openFile(kind: ImportKind): ApkFile? {
+        val uri = select(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            type = if (kind == ImportKind.APK) "*/*" else "text/*"
+        }) ?: return null
         return withContext(Dispatchers.IO) {
             val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { if (it.moveToFirst()) it.getString(0) else null }
-            AndroidApk(context, uri, name ?: "archive.apk")
+            AndroidApk(context, uri, name ?: if (kind == ImportKind.APK) "archive.apk" else "mapping.txt")
         }
     }
 

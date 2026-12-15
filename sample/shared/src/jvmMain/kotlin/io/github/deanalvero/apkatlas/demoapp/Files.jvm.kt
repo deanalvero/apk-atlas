@@ -32,10 +32,13 @@ internal actual fun rememberFileDialogs(): FileDialogs = DesktopDialogs
 private object DesktopDialogs : FileDialogs {
     private val owner get() = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
 
-    override suspend fun openApk(): ApkFile? = withContext(Dispatchers.Main) {
+    override suspend fun openFile(kind: ImportKind): ApkFile? = withContext(Dispatchers.Main) {
         val chooser = JFileChooser().apply {
-            dialogTitle = "Import APK"
-            fileFilter = FileNameExtensionFilter("Android packages (*.apk)", "apk")
+            dialogTitle = if (kind == ImportKind.APK) "Import APK" else "Load R8 or ProGuard mapping"
+            fileFilter = when (kind) {
+                ImportKind.APK -> FileNameExtensionFilter("Android packages (*.apk)", "apk")
+                ImportKind.MAPPING -> FileNameExtensionFilter("Mapping files (*.txt, *.map)", "txt", "map")
+            }
         }
         if (chooser.showOpenDialog(owner) == JFileChooser.APPROVE_OPTION) LocalApk(chooser.selectedFile) else null
     }

@@ -18,22 +18,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.github.deanalvero.apkatlas.ApkComparison
 import io.github.deanalvero.apkatlas.ApkReport
 import io.github.deanalvero.apkatlas.ManifestInfo
 import kotlin.math.roundToInt
 
-private enum class Page { Overview, Files, Manifest, Permissions, DEX, Native, Resources, Compare }
+private enum class Page { Overview, Files, Manifest, Permissions, DEX, Native, Resources, Signing, Compare }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun Analyzer(
     index: ArchiveIndex,
-    comparison: ApkComparison?,
+    state: ExplorerState,
     onCompare: (Boolean) -> Unit,
     clearComparison: () -> Unit,
-    inspection: InspectionState,
     onInspect: (DexAction) -> Unit,
+    onPreview: (String) -> Unit,
 ) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
     val tabs = rememberSaveableStateHolder()
@@ -64,12 +63,13 @@ internal fun Analyzer(
                 val padding = PaddingValues(horizontal = inset, vertical = if (compact) 14.dp else 22.dp)
                 when (page) {
                     Page.Overview -> Overview(index.report, padding, compact)
-                    Page.Files -> Explorer(index)
+                    Page.Files -> Explorer(index, onPreview)
                     Page.Manifest -> ManifestPage(index, padding)
                     Page.Permissions -> PermissionsPage(index.report, padding)
-                    Page.DEX -> DexPage(index, padding, inspection, onInspect)
+                    Page.DEX -> DexPage(index, state.mappedReport ?: index.report, padding, state.inspection, onInspect)
                     Page.Resources -> ResourcesPage(index, padding)
-                    Page.Compare -> ComparePage(comparison, padding, onCompare, clearComparison)
+                    Page.Signing -> SigningPage(index.report.signing, padding)
+                    Page.Compare -> ComparePage(state.comparison, padding, onCompare, clearComparison)
                     Page.Native -> NativePage(index, padding)
                 }
             }

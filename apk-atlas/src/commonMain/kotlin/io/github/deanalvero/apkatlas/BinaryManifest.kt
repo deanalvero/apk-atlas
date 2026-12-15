@@ -9,11 +9,11 @@ private const val MAX_TEXT = 8 * 1024 * 1024
 internal fun String.escapedXml(): String = replace("&", "&amp;").replace("<", "&lt;")
     .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
 
-private fun valid(condition: Boolean) = checkApk(condition, "Invalid binary Android manifest.")
+private fun valid(condition: Boolean) = checkApk(condition, "Invalid binary Android XML.")
 
 internal class BinaryManifest(private val data: ByteArray) {
     private val xml = StringBuilder()
-    private val info = ManifestBuilder()
+    private var info: ManifestBuilder? = null
     private val elements = mutableListOf<String>()
     private val namespaces = mutableListOf<Namespace>()
     private var pending = 0
@@ -26,9 +26,9 @@ internal class BinaryManifest(private val data: ByteArray) {
     private fun index(at: Int) = data.u32(at).toInt()
 
     private fun string(id: Int): String {
-        val value = pool?.get(id) ?: throw InvalidApkException("Missing manifest string pool.")
+        val value = pool?.get(id) ?: throw InvalidApkException("Missing XML string pool.")
         textBudget -= value.length
-        checkApk(textBudget >= 0, "Manifest text exceeds the analysis limit.")
+        checkApk(textBudget >= 0, "XML text exceeds the analysis limit.")
         return value
     }
 
@@ -36,32 +36,19 @@ internal class BinaryManifest(private val data: ByteArray) {
         valid(local.isNotEmpty() && local.length <= 1024)
         if (uri == null) return local
         val prefix = namespaces.lastOrNull { it.uri == uri }?.prefix
-            ?: throw InvalidApkException("Unknown manifest namespace.")
+            ?: throw InvalidApkException("Unknown XML namespace.")
         return if (prefix.isEmpty()) local else "$prefix:$local"
     }
 
     private fun value(at: Int): String {
         val raw = index(at + 8)
         if (raw != NONE) return string(raw)
-        val number = index(at + 16)
-        fun hex() = number.toUInt().toString(16).padStart(8, '0')
-        return when (data[at + 15].toInt() and 255) {
-            0 -> "@null"
-            1, 7 -> if (number == 0) "@null" else "@0x${hex()}"
-            2, 8 -> "?0x${hex()}"
-            3 -> string(number)
-            4 -> Float.fromBits(number).toString()
-            16 -> number.toString()
-            17 -> "0x${hex()}"
-            18 -> (number != 0).toString()
-            in 28..31 -> "#${hex()}"
-            else -> "0x${hex()}"
-        }
+        return formatResource(data[at + 15].toInt() and 255, index(at + 16), ::string)
     }
 
     private fun attribute(key: String, value: String) {
         xml.append(' ').append(key).append("=\"").append(value.escapedXml()).append('"')
-        checkApk(xml.length <= MAX_TEXT, "Manifest XML exceeds the analysis limit.")
+        checkApk(xml.length <= MAX_TEXT, "XML exceeds the analysis limit.")
     }
 
     private fun open(at: Int, end: Int) {
@@ -70,7 +57,7 @@ internal class BinaryManifest(private val data: ByteArray) {
         val local = string(index(at + 4))
         val tag = name(uri, local)
         if (elements.isEmpty()) {
-            valid(!rootSeen && tag == "manifest")
+            valid(!rootSeen && (info == null || tag == "manifest"))
             rootSeen = true
         }
         xml.append("  ".repeat(elements.size)).append('<').append(tag)
@@ -93,13 +80,19 @@ internal class BinaryManifest(private val data: ByteArray) {
             if (ns == ANDROID || (ns == null && key == "package")) attributes[key] = text
         }
         xml.append(">\n")
-        info.open(tag, elements.lastOrNull(), attributes)
+        info?.open(tag, elements.lastOrNull(), attributes)
         elements += tag
     }
 
     suspend fun read(): ManifestInfo {
+        val builder = ManifestBuilder()
+        info = builder
+        return builder.build(readXml())
+    }
+
+    suspend fun readXml(): String {
         checkApk(data.size >= 8 && data.u16(0) == 3 && index(4) == data.size,
-            "Expected a compiled binary Android manifest.")
+            "Expected compiled Android XML.")
         var offset = data.u16(2)
         valid(offset >= 8)
         var chunks = 0
@@ -137,19 +130,19 @@ internal class BinaryManifest(private val data: ByteArray) {
                     val uri = index(at).takeUnless { it == NONE }?.let(::string)
                     val tag = name(uri, string(index(at + 4)))
                     valid(elements.removeAt(elements.lastIndex) == tag)
-                    info.close(tag)
+                    info?.close(tag)
                     xml.append("  ".repeat(elements.size)).append("</").append(tag).append(">\n")
                 }
                 0x104 -> {
                     valid(at <= end - 12 && elements.isNotEmpty())
                     xml.append("  ".repeat(elements.size)).append(string(index(at)).escapedXml()).append('\n')
                 }
-                else -> throw InvalidApkException("Unsupported binary manifest chunk.")
+                else -> throw InvalidApkException("Unsupported binary XML chunk.")
             }
-            checkApk(xml.length <= MAX_TEXT, "Manifest XML exceeds the analysis limit.")
+            checkApk(xml.length <= MAX_TEXT, "XML exceeds the analysis limit.")
             offset = end
         }
         valid(rootSeen && elements.isEmpty() && namespaces.isEmpty())
-        return info.build(xml.toString())
+        return xml.toString()
     }
 }

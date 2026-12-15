@@ -180,23 +180,8 @@ internal class ResourceTable(private val bytes: ByteArray) {
         return format(byte(pos + 3), word(pos + 4))
     }
 
-    private fun format(type: Int, data: Int): String = when (type) {
-        0 -> if (data == 1) "@empty" else "@null"
-        1, 7 -> if (data == 0) "@null" else "@${data.hexId()}"
-        2, 8 -> "?${data.hexId()}"
-        3 -> strings?.get(data) ?: throw InvalidApkException("Missing resource string pool.")
-        4 -> Float.fromBits(data).toString()
-        5, 6 -> {
-            val divisor = 1 shl intArrayOf(0, 7, 15, 23)[data ushr 4 and 3]
-            val number = (data shr 8).toDouble() / divisor
-            val units = if (type == 5) listOf("px", "dp", "sp", "pt", "in", "mm") else listOf("%", "%p")
-            val unit = units.getOrNull(data and 15)
-            if (unit == null) data.hexId() else "${if (type == 6) number * 100 else number}$unit"
-        }
-        16 -> data.toString()
-        18 -> (data != 0).toString()
-        in 28..31 -> "#" + data.hexId().drop(2)
-        else -> data.hexId()
+    private fun format(type: Int, data: Int) = formatResource(type, data) { id ->
+        strings?.get(id) ?: throw InvalidApkException("Missing resource string pool.")
     }
 
     private fun configuration(pos: Int, end: Int): String {
@@ -232,4 +217,23 @@ internal class ResourceTable(private val bytes: ByteArray) {
         val densityNames = mapOf(120 to "ldpi", 160 to "mdpi", 213 to "tvdpi", 240 to "hdpi",
             320 to "xhdpi", 480 to "xxhdpi", 640 to "xxxhdpi", 65534 to "anydpi", 65535 to "nodpi")
     }
+}
+
+internal fun formatResource(type: Int, data: Int, string: (Int) -> String): String = when (type) {
+    0 -> if (data == 1) "@empty" else "@null"
+    1, 7 -> if (data == 0) "@null" else "@${data.hexId()}"
+    2, 8 -> "?${data.hexId()}"
+    3 -> string(data)
+    4 -> Float.fromBits(data).toString()
+    5, 6 -> {
+        val divisor = 1 shl intArrayOf(0, 7, 15, 23)[data ushr 4 and 3]
+        val number = (data shr 8).toDouble() / divisor
+        val units = if (type == 5) listOf("px", "dp", "sp", "pt", "in", "mm") else listOf("%", "%p")
+        val unit = units.getOrNull(data and 15)
+        if (unit == null) data.hexId() else "${if (type == 6) number * 100 else number}$unit"
+    }
+    16 -> data.toString()
+    18 -> (data != 0).toString()
+    in 28..31 -> "#" + data.hexId().drop(2)
+    else -> data.hexId()
 }

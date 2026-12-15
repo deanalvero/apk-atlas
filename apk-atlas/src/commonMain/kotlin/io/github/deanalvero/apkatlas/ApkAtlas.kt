@@ -49,6 +49,8 @@ data class ApkReport(
     val dexPackages: List<DexPackage> = emptyList(),
     val bytecode: DexBytecode? = null,
     val usages: DexUsages? = null,
+    val signing: SigningInfo? = null,
+    val mapping: MappingSummary? = null,
 ) {
     fun toJson(): String = if (schemaVersion == 1) Json.encodeToString(this) else reportJson.encodeToString(this)
 }
@@ -135,7 +137,10 @@ object ApkAtlas {
             val estimates = EntryEstimates(zip, notify)
             estimates.calculate(payloads, tree::recordEstimate)?.let(warnings::add)
         }
-        val archive = tree.report(fileName, size, schemaVersion = 4)
+        val archive = tree.report(fileName, size, schemaVersion = 5)
+        val signing = section("APK Signing Block") {
+            inspectSigning(archive.entries, payloads.first().limit, source)
+        }
         return archive.copy(
             resources = resources,
             manifest = manifest?.copy(
@@ -146,7 +151,8 @@ object ApkAtlas {
             dexTotals = totals,
             dexClasses = classes,
             dexPackages = classes.packageStats(),
-            nativeLibraries = archive.entries.libraries(),
+            signing = signing,
+            nativeLibraries = zip.inspectLibraries(archive.entries.libraries(), payloads),
             sizeBreakdown = archive.entries.breakdown(),
             downloadSizeEstimateBytes = estimate,
             warnings = warnings,

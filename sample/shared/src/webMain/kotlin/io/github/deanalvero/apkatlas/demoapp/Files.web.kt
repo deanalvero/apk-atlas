@@ -43,10 +43,13 @@ private class BrowserApk(private val file: File) : ApkFile {
 internal actual fun rememberFileDialogs(): FileDialogs = BrowserDialogs
 
 private object BrowserDialogs : FileDialogs {
-    override suspend fun openApk(): ApkFile? = suspendCancellableCoroutine { continuation ->
+    override suspend fun openFile(kind: ImportKind): ApkFile? = suspendCancellableCoroutine { continuation ->
         val input = document.createElement("input") as HTMLInputElement
         input.type = "file"
-        input.accept = ".apk,application/vnd.android.package-archive"
+        input.accept = when (kind) {
+            ImportKind.APK -> ".apk,application/vnd.android.package-archive"
+            ImportKind.MAPPING -> ".txt,.map,text/plain"
+        }
         input.hidden = true
         fun finish(selection: File?) {
             input.remove()

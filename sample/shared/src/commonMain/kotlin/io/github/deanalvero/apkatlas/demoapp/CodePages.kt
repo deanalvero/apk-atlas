@@ -12,7 +12,7 @@ import io.github.deanalvero.apkatlas.ApkReport
 private const val DEX_REFERENCE_LIMIT = 65_536L
 
 @Composable
-internal fun DexSummaryList(report: ApkReport) {
+internal fun DexSummaryList(report: ApkReport, onInspect: (DexAction) -> Unit) {
     val total = report.dexTotals
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -30,6 +30,30 @@ internal fun DexSummaryList(report: ApkReport) {
                     Detail("Method references", total.referencedMethods)
                     Note("Totals sum the analyzed files. Each file can reference up to 65,536 methods, including methods defined elsewhere.")
                     if (total.filesAnalyzed < total.filesFound) Note("See Overview for skipped files.")
+                }
+            }
+        }
+        if (report.dexClasses.isNotEmpty()) {
+            item {
+                Panel("R8 / ProGuard") {
+                    val mapping = report.mapping
+                    if (mapping == null) {
+                        Note("Load mapping.txt from this build to search original names and generate keep rules.")
+                    } else {
+                        Detail("Mapping", mapping.fileName)
+                        Detail("Matched classes", mapping.matchedClasses)
+                        Detail("Matched members", mapping.matchedMembers)
+                        if (mapping.skippedLines > 0) Detail("Skipped lines", mapping.skippedLines)
+                        Note("Original names appear alongside DEX names and are included in exported reports.")
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = { onInspect(DexAction.LoadMapping) }) {
+                            Text(if (mapping == null) "Load mapping" else "Replace mapping")
+                        }
+                        if (mapping != null) TextButton(onClick = { onInspect(DexAction.ClearMapping) }) {
+                            Text("Clear mapping")
+                        }
+                    }
                 }
             }
         }
@@ -92,6 +116,19 @@ internal fun NativePage(index: ArchiveIndex, padding: PaddingValues) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(lib.name, style = MaterialTheme.typography.titleSmall)
                         Note("${lib.compressedBytes.sizeLabel()} packed   ·   ${lib.uncompressedBytes.sizeLabel()} original")
+                        lib.analysisError?.let { Note(it) }
+                        lib.elf?.let { elf ->
+                            HorizontalDivider()
+                            Detail("ELF machine", "${elf.machine} · ${elf.bits}-bit")
+                            Detail("LOAD segments", elf.loadSegments)
+                            Detail("Min alignment", elf.minimumAlignment.sizeLabel())
+                            Detail("16 KiB ELF alignment", if (elf.alignedFor16KiB) "Yes" else "No")
+                            Detail("16 KiB ZIP alignment", when (elf.zipAlignedFor16KiB) {
+                                null -> "Compressed"
+                                true -> "Yes"
+                                false -> "No"
+                            })
+                        }
                     }
                 }
             }
